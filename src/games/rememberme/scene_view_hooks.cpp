@@ -16,6 +16,7 @@
 #include "sensen_stereo.h"
 #include "vrcore/hook.h"
 #include "vrcore/log.h"
+#include "vrcore/math.h"
 #include "vrcore/memory.h"
 #include "vrcore/process.h"
 #include "vrcore/ue3_space.h"
@@ -177,7 +178,7 @@ void __fastcall HookGetPlayerViewPoint(void* controller, void* /*edx*/, FVector*
     g.haveLookAtRotation = true;
   } else {
     // UE3: X forward, Y right, Z up; yaw in 65536ths of a turn. Right = (-sin, cos, 0).
-    const float yaw = static_cast<float>(rotation->yaw) * (6.2831853f / 65536.0f);
+    const float yaw = static_cast<float>(rotation->yaw) * vrcore::math::kUnitsToRad;
     location->x += -std::sin(yaw) * g.eye.testOffset;
     location->y += std::cos(yaw) * g.eye.testOffset;
   }
@@ -207,7 +208,7 @@ void __fastcall HookPovLookAt(void* pov, void* /*edx*/, float lx, float ly, floa
   words[kPovRotation + 2] = rotation.roll;
   const float dx = tx - lx, dy = ty - ly, dz = tz - lz;
   const float distance = std::max(std::sqrt(dx * dx + dy * dy + dz * dz), 100.0f);
-  constexpr float kUnitsToRad = 6.28318530718f / 65536.0f;
+  constexpr float kUnitsToRad = vrcore::math::kUnitsToRad;
   const float pitch = rotation.pitch * kUnitsToRad, yaw = rotation.yaw * kUnitsToRad;
   floats[kPovTarget + 0] = lx + std::cos(pitch) * std::cos(yaw) * distance;
   floats[kPovTarget + 1] = ly + std::cos(pitch) * std::sin(yaw) * distance;

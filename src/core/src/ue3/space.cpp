@@ -1,12 +1,13 @@
 #include <cmath>
+#include <cstring>
 
+#include "vrcore/math.h"
 #include "vrcore/ue3_space.h"
 
 namespace vrcore::ue3 {
 namespace {
 
-constexpr float kTwoPi = 6.28318530718f;
-constexpr float kUnitsToRad = kTwoPi / 65536.0f;
+using math::kUnitsToRad;
 
 struct Basis {
   Vec f, r, u;  // forward, right, up axes in UE3 world space
@@ -74,6 +75,38 @@ void ApplyAsymmetricFov(float* m, const XrFovf& fov) {
   m[8] = -(r + l) / (r - l);
   m[5] = 2.0f / (t - b);
   m[9] = -(t + b) / (t - b);
+}
+
+bool TranslatedViewProjection(const float* viewM, const float* projM, double tvp[4][4], double origin[3]) {
+  math::Mat4 view, rot, proj;
+  math::FromFloats(viewM, view);
+  math::FromFloats(projM, proj);
+  std::memcpy(rot, view, sizeof(math::Mat4));
+  rot[3][0] = rot[3][1] = rot[3][2] = 0.0;
+  rot[3][3] = 1.0;
+  math::Mat4 inv;
+  if (!math::Invert(rot, inv)) return false;
+  for (int j = 0; j < 3; ++j) {
+    origin[j] = -(view[3][0] * inv[0][j] + view[3][1] * inv[1][j] + view[3][2] * inv[2][j]);
+  }
+  math::Mul(rot, proj, tvp);
+  return true;
+}
+
+bool ViewCorrection(const float* fromView, const float* fromProj, const float* toView, const float* toProj,
+                    float* out) {
+  math::Mat4 tvpFrom, tvpTo, invFrom, shift, c;
+  double oFrom[3], oTo[3];
+  if (!TranslatedViewProjection(fromView, fromProj, tvpFrom, oFrom) ||
+      !TranslatedViewProjection(toView, toProj, tvpTo, oTo) || !math::Invert(tvpFrom, invFrom)) {
+    return false;
+  }
+  math::Identity(shift);
+  for (int j = 0; j < 3; ++j) shift[3][j] = oFrom[j] - oTo[j];
+  math::Mul(invFrom, shift, c);
+  math::Mul(c, tvpTo, c);
+  math::ToFloats(c, out);
+  return true;
 }
 
 }  // namespace vrcore::ue3

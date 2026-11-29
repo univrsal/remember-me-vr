@@ -10,13 +10,13 @@
 #include "input_capture.h"
 #include "vr_gamepad.h"
 #include "vrcore/log.h"
+#include "vrcore/math.h"
 
 namespace rm::free_cam {
 namespace {
 
-constexpr float kPi = 3.14159265f;
-constexpr float kDegToRad = kPi / 180.0f;
-constexpr float kDegToUnits = 65536.0f / 360.0f;
+using vrcore::math::kDegToRad;
+using vrcore::math::kDegToUnits;
 
 Settings s;
 std::atomic<bool> g_active{false};

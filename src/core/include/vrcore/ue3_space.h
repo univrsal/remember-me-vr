@@ -36,4 +36,17 @@ void EyeViewPoint(const Vec& baseLocation, const Rot& baseRotation, BaseOrientat
 // with the asymmetric frustum `fov`, keeping its depth terms.
 void ApplyAsymmetricFov(float* matrix, const XrFovf& fov);
 
+// Translated view-projection (camera at the origin: rotation-only view x
+// projection) and the view origin, from a UE3 view matrix (Translate(-origin)
+// x R) and projection (both row-major float[16]). False if the rotation part
+// is singular.
+bool TranslatedViewProjection(const float* view, const float* proj, double outTvp[4][4], double outOrigin[3]);
+
+// Row-major float[16] correction that maps a clip-space position under the
+// `from` camera to the same world point under the `to` camera:
+//   C = inverse(TVP_from) x Translate(origin_from - origin_to) x TVP_to
+// False if either camera is singular.
+bool ViewCorrection(const float* fromView, const float* fromProj, const float* toView, const float* toProj,
+                    float* out);
+
 }  // namespace vrcore::ue3
