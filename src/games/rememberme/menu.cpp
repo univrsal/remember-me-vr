@@ -274,6 +274,7 @@ void Save() {
   config.SetBool("Visibility", "HideSensen", sensen_stereo::Hidden());
   if (g_targets.sceneViews) g_targets.sceneViews->Save(config);
   if (g_targets.disableMotionBlur) config.SetBool("VR", "DisableMotionBlur", g_targets.disableMotionBlur->load());
+  if (g_targets.disableDepthOfField) config.SetBool("VR", "DisableDepthOfField", g_targets.disableDepthOfField->load());
   config.Set("VR", "MirrorView", mirror::GetView() == mirror::View::Stereo ? "stereo" : "left");
   config.SetBool("VR", "MirrorUi", vrcore::scene_tap::UiMirrorEnabled());
   render_size::Save(config);
@@ -383,6 +384,11 @@ void DisplayTab() {
   if (g_targets.disableMotionBlur) {
     bool off = g_targets.disableMotionBlur->load();
     if (ImGui::Checkbox("Disable motion blur", &off)) *g_targets.disableMotionBlur = off;
+  }
+  if (g_targets.disableDepthOfField) {
+    bool off = g_targets.disableDepthOfField->load();
+    if (ImGui::Checkbox("Disable depth of field", &off)) *g_targets.disableDepthOfField = off;
+    Help("Turns off the game's depth-of-field blur (distance blur).");
   }
   if (g_targets.compositor) {
     int view = mirror::GetView() == mirror::View::Stereo ? 1 : 0;

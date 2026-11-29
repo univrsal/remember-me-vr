@@ -80,6 +80,11 @@ constexpr uint8_t kAllocateViewStatePrologueB[] = {0x64, 0xA1, 0x00, 0x00, 0x00,
 // "MotionBlurPause" +0x3C, "DirectionalLightmaps" +0x34.
 constexpr uint32_t kSystemSettings = 0x0162EE28;
 constexpr uint32_t kSystemSettingsAllowMotionBlur = 0x38;
+// bAllowDepthOfField: follows MotionBlur (0x38), MotionBlurPause (0x3C) and
+// MotionBlurSkinning (INT, 0x40) in the same order as the [SystemSettings] INI
+// section and UE3's FSystemSettings. Inferred from that order, not yet checked
+// against the name table in FUN_005F21F0.
+constexpr uint32_t kSystemSettingsAllowDepthOfField = 0x44;
 
 // --- Render size (render_size.cpp; docs/08 "Render size") ---------------------
 // FViewport::UpdateViewportRHI(bDestroyed, NewSizeX, NewSizeY, bFullscreen),
