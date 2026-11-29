@@ -6,6 +6,7 @@
 
 #include "vrcore/log.h"
 #include "vrcore/xr.h"
+#include "vrcore/xr_math.h"
 
 namespace vrcore::xr {
 namespace {
@@ -27,18 +28,6 @@ std::vector<std::string> SplitSpaces(const std::string& s) {
   std::istringstream in(s);
   for (std::string item; in >> item;) out.push_back(item);
   return out;
-}
-
-XrQuaternionf Multiply(const XrQuaternionf& a, const XrQuaternionf& b) {
-  return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-          a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
-}
-
-XrVector3f Rotate(const XrQuaternionf& q, const XrVector3f& v) {
-  const XrQuaternionf p{v.x, v.y, v.z, 0.0f};
-  const XrQuaternionf conj{-q.x, -q.y, -q.z, q.w};
-  const XrQuaternionf r = Multiply(Multiply(q, p), conj);
-  return {r.x, r.y, r.z};
 }
 
 }  // namespace
@@ -307,10 +296,9 @@ void Context::Recenter(XrTime time) {
     VR_LOG_WARN("xr: recenter skipped, head pose not valid");
     return;
   }
-  const XrVector3f forward = Rotate(head.pose.orientation, {0.0f, 0.0f, -1.0f});
-  const float yaw = std::atan2(-forward.x, -forward.z);
+  const float yaw = xr_math::Yaw(head.pose.orientation);
   XrPosef pose{};
-  pose.orientation = {0.0f, std::sin(yaw * 0.5f), 0.0f, std::cos(yaw * 0.5f)};
+  pose.orientation = xr_math::FromYaw(yaw);
   pose.position = head.pose.position;
   if (CreateLocalSpace(pose)) VR_LOG_INFO("xr: recentered (yaw %.1f deg)", yaw * 57.29578f);
 }

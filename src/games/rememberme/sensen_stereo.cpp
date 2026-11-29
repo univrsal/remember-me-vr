@@ -12,8 +12,10 @@
 #include "device_state_hooks.h"
 #include "engine.h"
 #include "vrcore/log.h"
+#include "vrcore/math.h"
 #include "vrcore/memory.h"
 #include "vrcore/scene_tap.h"
+#include "vrcore/ue3_space.h"
 
 namespace rm::sensen_stereo {
 namespace {
@@ -30,8 +32,6 @@ constexpr size_t kSetVertexShaderConstantF = 94;
 constexpr size_t kGetVertexShaderConstantF = 95;
 constexpr size_t kSetStreamSource = 100;
 constexpr size_t kGetStreamSource = 101;
-
-using Mat = double[4][4];
 
 struct ViewData {
   int x = 0, y = 0, w = 0, h = 0;
@@ -72,87 +72,6 @@ Fn VFn(IDirect3DDevice9* device, size_t slot) {
   return reinterpret_cast<Fn>((*reinterpret_cast<void***>(device))[slot]);
 }
 
-void Mul(const Mat a, const Mat b, Mat out) {
-  Mat r;
-  for (int i = 0; i < 4; ++i) {
-    for (int j = 0; j < 4; ++j) {
-      double s = 0;
-      for (int k = 0; k < 4; ++k) s += a[i][k] * b[k][j];
-      r[i][j] = s;
-    }
-  }
-  std::memcpy(out, r, sizeof(Mat));
-}
-
-bool Invert(const Mat m, Mat out) {
-  double a[4][8];
-  for (int i = 0; i < 4; ++i) {
-    for (int j = 0; j < 4; ++j) {
-      a[i][j] = m[i][j];
-      a[i][j + 4] = i == j ? 1.0 : 0.0;
-    }
-  }
-  for (int c = 0; c < 4; ++c) {
-    int pivot = c;
-    for (int r = c + 1; r < 4; ++r) {
-      if (std::fabs(a[r][c]) > std::fabs(a[pivot][c])) pivot = r;
-    }
-    if (std::fabs(a[pivot][c]) < 1e-12) return false;
-    if (pivot != c) {
-      for (int j = 0; j < 8; ++j) std::swap(a[c][j], a[pivot][j]);
-    }
-    const double d = a[c][c];
-    for (int j = 0; j < 8; ++j) a[c][j] /= d;
-    for (int r = 0; r < 4; ++r) {
-      if (r == c) continue;
-      const double f = a[r][c];
-      for (int j = 0; j < 8; ++j) a[r][j] -= f * a[c][j];
-    }
-  }
-  for (int i = 0; i < 4; ++i) {
-    for (int j = 0; j < 4; ++j) out[i][j] = a[i][j + 4];
-  }
-  return true;
-}
-
-// Translated view-projection (camera at the origin) and the view origin, from
-// a view matrix (Translate(-origin) x R) and a projection.
-bool TranslatedViewProjection(const float* viewM, const float* projM, Mat tvp, double origin[3]) {
-  Mat view, rot, proj;
-  for (int i = 0; i < 16; ++i) {
-    view[i / 4][i % 4] = viewM[i];
-    proj[i / 4][i % 4] = projM[i];
-  }
-  std::memcpy(rot, view, sizeof(Mat));
-  rot[3][0] = rot[3][1] = rot[3][2] = 0.0;
-  rot[3][3] = 1.0;
-  Mat inv;
-  if (!Invert(rot, inv)) return false;
-  for (int j = 0; j < 3; ++j) {
-    origin[j] = -(view[3][0] * inv[0][j] + view[3][1] * inv[1][j] + view[3][2] * inv[2][j]);
-  }
-  Mul(rot, proj, tvp);
-  return true;
-}
-
-// C = inverse(TVP_from) x Translate(origin_from - origin_to) x TVP_to.
-bool Correction(const float* fromView, const float* fromProj, const float* toView, const float* toProj, float* out) {
-  Mat tvpFrom, tvpTo, invFrom, shift, c;
-  double oFrom[3], oTo[3];
-  if (!TranslatedViewProjection(fromView, fromProj, tvpFrom, oFrom) ||
-      !TranslatedViewProjection(toView, toProj, tvpTo, oTo) || !Invert(tvpFrom, invFrom)) {
-    return false;
-  }
-  for (int i = 0; i < 4; ++i) {
-    for (int j = 0; j < 4; ++j) shift[i][j] = i == j ? 1.0 : 0.0;
-  }
-  for (int j = 0; j < 3; ++j) shift[3][j] = oFrom[j] - oTo[j];
-  Mul(invFrom, shift, c);
-  Mul(c, tvpTo, c);
-  for (int i = 0; i < 16; ++i) out[i] = static_cast<float>(c[i / 4][i % 4]);
-  return true;
-}
-
 bool SameRect(const D3DVIEWPORT9& vp, const ViewData& v) {
   return static_cast<int>(vp.X) == v.x && static_cast<int>(vp.Y) == v.y && static_cast<int>(vp.Width) == v.w &&
          static_cast<int>(vp.Height) == v.h;
@@ -180,16 +99,6 @@ D3DVIEWPORT9 RectViewport(const ViewData& v, const D3DVIEWPORT9& like) {
   return vp;
 }
 
-void Multiply(const float* t, const float* c, float* out) {
-  for (int i = 0; i < 4; ++i) {
-    for (int j = 0; j < 4; ++j) {
-      float s = 0;
-      for (int k = 0; k < 4; ++k) s += t[i * 4 + k] * c[k * 4 + j];
-      out[i * 4 + j] = s;
-    }
-  }
-}
-
 // A Scaleform hint draw in View[0]'s viewport: draw it once per eye.
 bool DrawHintPerEye(IDirect3DDevice9* device, const DrawCall& call, int reg) {
   using SetViewport_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const D3DVIEWPORT9*);
@@ -206,7 +115,7 @@ bool DrawHintPerEye(IDirect3DDevice9* device, const DrawCall& call, int reg) {
   float eyeT[16];
   for (int eye = 0; eye < g_viewCount; ++eye) {
     if (perspective) {
-      Multiply(t, g_correction[eye], eyeT);
+      vrcore::math::MulF(t, g_correction[eye], eyeT);
       set(device, reg, eyeT, 4);
     }
     const D3DVIEWPORT9 vp = RectViewport(g_views[eye], saved);
@@ -410,7 +319,8 @@ void OnRendererViews(void* renderer) {
   }
   g_stereo = true;
   for (int i = 0; i < count; ++i) {
-    g_stereo = g_stereo && Correction(camera.view, camera.proj, g_views[i].view, g_views[i].proj, g_correction[i]);
+    g_stereo = g_stereo && vrcore::ue3::ViewCorrection(camera.view, camera.proj, g_views[i].view, g_views[i].proj,
+                                                       g_correction[i]);
   }
   if (g_stereo && count == 2 && g_frames++ == 0) {
     VR_LOG_INFO("sensen stereo: first stereo frame matched to its game camera");

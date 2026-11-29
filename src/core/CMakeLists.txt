@@ -8,6 +8,7 @@ add_library(vrcore OBJECT
   src/dxvk_interop.cpp
   src/hook.cpp
   src/log.cpp
+  src/math.cpp
   src/memory.cpp
   src/process.cpp
   src/scene_tap.cpp

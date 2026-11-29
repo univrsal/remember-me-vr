@@ -10,13 +10,14 @@
 #include "input_capture.h"
 #include "vr_gamepad.h"
 #include "vrcore/log.h"
+#include "vrcore/math.h"
+#include "vrcore/ue3_space.h"
 
 namespace rm::free_cam {
 namespace {
 
-constexpr float kPi = 3.14159265f;
-constexpr float kDegToRad = kPi / 180.0f;
-constexpr float kDegToUnits = 65536.0f / 360.0f;
+using vrcore::math::kDegToRad;
+using vrcore::math::kDegToUnits;
 
 Settings s;
 std::atomic<bool> g_active{false};
@@ -128,11 +129,10 @@ void Update(bool vr, const FRotator* head) {
     pitch = Normalize(head->pitch) * kDegToRad;
   }
   const float step = speed * dt;
-  const float fx = std::cos(pitch) * std::cos(yaw), fy = std::cos(pitch) * std::sin(yaw), fz = std::sin(pitch);
-  const float rx = -std::sin(yaw), ry = std::cos(yaw);
-  g_pos.x += (fx * my + rx * mx) * step;
-  g_pos.y += (fy * my + ry * mx) * step;
-  g_pos.z += (fz * my + mz) * step;
+  const vrcore::ue3::Basis basis = vrcore::ue3::RotatorBasis(pitch, yaw, 0.0f);  // roll 0: right stays level
+  g_pos.x += (basis.f.x * my + basis.r.x * mx) * step;
+  g_pos.y += (basis.f.y * my + basis.r.y * mx) * step;
+  g_pos.z += (basis.f.z * my + mz) * step;
 }
 
 bool Apply(FVector* location, FRotator* rotation, bool vr) {

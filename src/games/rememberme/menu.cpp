@@ -21,6 +21,7 @@
 #include "vrcore/log.h"
 #include "vrcore/process.h"
 #include "vrcore/scene_tap.h"
+#include "vrcore/xr_math.h"
 
 namespace rm::menu {
 namespace {
@@ -152,20 +153,14 @@ void DumpTexture(IDirect3DDevice9* device) {
 }
 
 // --- Input -----------------------------------------------------------------
-XrVector3f Rotate(const XrQuaternionf& q, const XrVector3f& v) {
-  const XrVector3f u{q.x, q.y, q.z};
-  const XrVector3f t{2 * (u.y * v.z - u.z * v.y), 2 * (u.z * v.x - u.x * v.z), 2 * (u.x * v.y - u.y * v.x)};
-  return {v.x + q.w * t.x + (u.y * t.z - u.z * t.y), v.y + q.w * t.y + (u.z * t.x - u.x * t.z),
-          v.z + q.w * t.z + (u.x * t.y - u.y * t.x)};
-}
-
 // Where the controller's aim ray hits the panel, in menu pixels.
 bool LaserHit(const XrPosef& aim, const XrPosef& panel, const XrExtent2Df& size, ImVec2& out) {
-  const XrQuaternionf inv{-panel.orientation.x, -panel.orientation.y, -panel.orientation.z, panel.orientation.w};
+  const XrQuaternionf inv = vrcore::xr_math::Conjugate(panel.orientation);
   const XrVector3f rel{aim.position.x - panel.position.x, aim.position.y - panel.position.y,
                        aim.position.z - panel.position.z};
-  const XrVector3f o = Rotate(inv, rel);
-  const XrVector3f d = Rotate(inv, Rotate(aim.orientation, {0.0f, 0.0f, -1.0f}));
+  const XrVector3f o = vrcore::xr_math::Rotate(inv, rel);
+  const XrVector3f d =
+      vrcore::xr_math::Rotate(inv, vrcore::xr_math::Rotate(aim.orientation, {0.0f, 0.0f, -1.0f}));
   if (d.z >= -1e-4f || o.z <= 0.0f) return false;  // pointing away, or behind the panel
   const float t = -o.z / d.z;
   const float u = (o.x + t * d.x) / size.width + 0.5f;
