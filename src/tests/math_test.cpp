@@ -324,6 +324,45 @@ int main() {
     Check(roundTrip, "Yaw(FromYaw(y)) == y");
   }
 
+  // ---- RotatorBasis: the inline direction math it replaces -------------
+  {
+    bool freeCamSame = true, lookAtSame = true, strafeSame = true;
+    for (int n = 0; n < 5000; ++n) {
+      const float pitch = Rand(-1.55f, 1.55f), yaw = Rand(-7.0f, 7.0f), dist = Rand(100.0f, 5000.0f);
+      // free_cam.cpp: forward and level-right from pitch/yaw radians.
+      const float fx = std::cos(pitch) * std::cos(yaw), fy = std::cos(pitch) * std::sin(yaw), fz = std::sin(pitch);
+      const float rx = -std::sin(yaw), ry = std::cos(yaw);
+      const ue3::Basis b = ue3::RotatorBasis(pitch, yaw, 0.0f);
+      freeCamSame = freeCamSame && SameBytes(&fx, &b.f.x, 4) && SameBytes(&fy, &b.f.y, 4) &&
+                    SameBytes(&fz, &b.f.z, 4) && SameBytes(&rx, &b.r.x, 4) && SameBytes(&ry, &b.r.y, 4);
+      // scene_view_hooks.cpp look-at target offsets.
+      const float ox = std::cos(pitch) * std::cos(yaw) * dist, oy = std::cos(pitch) * std::sin(yaw) * dist,
+                  oz = std::sin(pitch) * dist;
+      const float nx = b.f.x * dist, ny = b.f.y * dist, nz = b.f.z * dist;
+      lookAtSame = lookAtSame && SameBytes(&ox, &nx, 4) && SameBytes(&oy, &ny, 4) && SameBytes(&oz, &nz, 4);
+      // scene_view_hooks.cpp test-offset strafe (pitch 0).
+      const float off = Rand(-50.0f, 50.0f);
+      const float sx = -std::sin(yaw) * off, sy = std::cos(yaw) * off;
+      const ue3::Basis lvl = ue3::RotatorBasis(0.0f, yaw, 0.0f);
+      const float tx = lvl.r.x * off, ty = lvl.r.y * off;
+      strafeSame = strafeSame && SameBytes(&sx, &tx, 4) && SameBytes(&sy, &ty, 4);
+    }
+    Check(freeCamSame, "RotatorBasis(pitch, yaw, 0) forward/right match free_cam's inline math bit for bit");
+    Check(lookAtSame, "RotatorBasis forward x distance matches the look-at override's inline math bit for bit");
+    Check(strafeSame, "RotatorBasis(0, yaw, 0).r x offset matches the test-offset strafe bit for bit");
+
+    // The basis is orthonormal for any roll.
+    bool ortho = true;
+    for (int n = 0; n < 1000; ++n) {
+      const ue3::Basis b = ue3::RotatorBasis(Rand(-1.5f, 1.5f), Rand(-7, 7), Rand(-3, 3));
+      const auto dot = [](const ue3::Vec& a, const ue3::Vec& c) { return a.x * c.x + a.y * c.y + a.z * c.z; };
+      ortho = ortho && std::fabs(dot(b.f, b.f) - 1) < 1e-5f && std::fabs(dot(b.r, b.r) - 1) < 1e-5f &&
+              std::fabs(dot(b.u, b.u) - 1) < 1e-5f && std::fabs(dot(b.f, b.r)) < 1e-5f &&
+              std::fabs(dot(b.f, b.u)) < 1e-5f && std::fabs(dot(b.r, b.u)) < 1e-5f;
+    }
+    Check(ortho, "RotatorBasis axes are orthonormal for any rotator");
+  }
+
   std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures, failures == 1 ? "" : "s");
   return failures ? 1 : 0;
 }

@@ -21,6 +21,16 @@ struct Rot {
   int32_t pitch = 0, yaw = 0, roll = 0;
 };
 
+// Axes of a UE3 rotation in world space (UE3 FRotationMatrix: x forward, y right, z up).
+struct Basis {
+  Vec f, r, u;  // forward, right, up
+};
+
+// Basis for a rotator given in radians (pitch up positive, yaw toward +Y
+// positive, roll right side down positive). Convert FRotator units with
+// vrcore::math::kUnitsToRad.
+Basis RotatorBasis(float pitch, float yaw, float roll);
+
 enum class BaseOrientation {
   YawOnly,  // keep the horizon level: game camera pitch/roll ignored (default, comfortable)
   Full,     // follow the game camera's full orientation

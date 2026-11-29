@@ -177,10 +177,10 @@ void __fastcall HookGetPlayerViewPoint(void* controller, void* /*edx*/, FVector*
     g.lookAtRotation = rot;
     g.haveLookAtRotation = true;
   } else {
-    // UE3: X forward, Y right, Z up; yaw in 65536ths of a turn. Right = (-sin, cos, 0).
-    const float yaw = static_cast<float>(rotation->yaw) * vrcore::math::kUnitsToRad;
-    location->x += -std::sin(yaw) * g.eye.testOffset;
-    location->y += std::cos(yaw) * g.eye.testOffset;
+    // Level strafe along the camera's right axis (yaw only).
+    const vrcore::ue3::Basis right = vrcore::ue3::RotatorBasis(0.0f, rotation->yaw * vrcore::math::kUnitsToRad, 0.0f);
+    location->x += right.r.x * g.eye.testOffset;
+    location->y += right.r.y * g.eye.testOffset;
   }
 }
 
@@ -208,11 +208,11 @@ void __fastcall HookPovLookAt(void* pov, void* /*edx*/, float lx, float ly, floa
   words[kPovRotation + 2] = rotation.roll;
   const float dx = tx - lx, dy = ty - ly, dz = tz - lz;
   const float distance = std::max(std::sqrt(dx * dx + dy * dy + dz * dz), 100.0f);
-  constexpr float kUnitsToRad = vrcore::math::kUnitsToRad;
-  const float pitch = rotation.pitch * kUnitsToRad, yaw = rotation.yaw * kUnitsToRad;
-  floats[kPovTarget + 0] = lx + std::cos(pitch) * std::cos(yaw) * distance;
-  floats[kPovTarget + 1] = ly + std::cos(pitch) * std::sin(yaw) * distance;
-  floats[kPovTarget + 2] = lz + std::sin(pitch) * distance;
+  const vrcore::ue3::Basis axes = vrcore::ue3::RotatorBasis(rotation.pitch * vrcore::math::kUnitsToRad,
+                                                            rotation.yaw * vrcore::math::kUnitsToRad, 0.0f);
+  floats[kPovTarget + 0] = lx + axes.f.x * distance;
+  floats[kPovTarget + 1] = ly + axes.f.y * distance;
+  floats[kPovTarget + 2] = lz + axes.f.z * distance;
   if (!g.loggedLookAt) {
     g.loggedLookAt = true;
     VR_LOG_INFO("look-at override active: game target %.0f uu away, rotation (%d, %d, %d)", distance,

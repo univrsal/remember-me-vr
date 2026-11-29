@@ -11,10 +11,6 @@ namespace {
 using math::kUnitsToRad;
 using xr_math::Rotate;
 
-struct Basis {
-  Vec f, r, u;  // forward, right, up axes in UE3 world space
-};
-
 Vec Add(const Vec& a, const Vec& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 Vec Scale(const Vec& a, float s) { return {a.x * s, a.y * s, a.z * s}; }
 
@@ -23,8 +19,10 @@ Vec ToWorld(const Basis& b, const Vec& local) {
   return Add(Add(Scale(b.f, local.x), Scale(b.r, local.y)), Scale(b.u, local.z));
 }
 
+}  // namespace
+
 // UE3 FRotationMatrix axes for a rotator (radians).
-Basis BasisFromRotator(float pitch, float yaw, float roll) {
+Basis RotatorBasis(float pitch, float yaw, float roll) {
   const float sp = std::sin(pitch), cp = std::cos(pitch);
   const float sy = std::sin(yaw), cy = std::cos(yaw);
   const float sr = std::sin(roll), cr = std::cos(roll);
@@ -34,6 +32,8 @@ Basis BasisFromRotator(float pitch, float yaw, float roll) {
   b.u = {-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp};
   return b;
 }
+
+namespace {
 
 int32_t ToUnits(float radians) { return static_cast<int32_t>(std::lround(radians / kUnitsToRad)); }
 
@@ -46,7 +46,7 @@ void EyeViewPoint(const Vec& baseLocation, const Rot& baseRotation, BaseOrientat
                   float unitsPerMeter, Vec& outLocation, Rot& outRotation) {
   const float pitch = base == BaseOrientation::Full ? baseRotation.pitch * kUnitsToRad : 0.0f;
   const float roll = base == BaseOrientation::Full ? baseRotation.roll * kUnitsToRad : 0.0f;
-  const Basis body = BasisFromRotator(pitch, baseRotation.yaw * kUnitsToRad, roll);
+  const Basis body = RotatorBasis(pitch, baseRotation.yaw * kUnitsToRad, roll);
 
   // Eye axes in the body's local frame, then in world space.
   const Basis eyeLocal{FromXr(Rotate(eye.orientation, {0, 0, -1})), FromXr(Rotate(eye.orientation, {1, 0, 0})),
