@@ -1,4 +1,4 @@
-![header](meta/screenshot.webp)
+![header](meta/demo.mp4)
 VR mod for Remember Me.
 
 ## Features
