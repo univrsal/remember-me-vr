@@ -6,12 +6,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <algorithm>
 #include <cstring>
 #include <random>
 #include <utility>
 
 #include "vrcore/math.h"
 #include "vrcore/ue3_space.h"
+#include "vrcore/xr_math.h"
 
 namespace {
 
@@ -149,6 +151,32 @@ void RandomProj(float* p) {
   p[14] = zn;
 }
 
+// ---- Verbatim quaternion originals ---------------------------------------
+// space.cpp / menu.cpp:
+XrVector3f OldRotate(const XrQuaternionf& q, const XrVector3f& v) {
+  const XrVector3f u{q.x, q.y, q.z};
+  const XrVector3f t{2 * (u.y * v.z - u.z * v.y), 2 * (u.z * v.x - u.x * v.z), 2 * (u.x * v.y - u.y * v.x)};
+  return {v.x + q.w * t.x + (u.y * t.z - u.z * t.y), v.y + q.w * t.y + (u.z * t.x - u.x * t.z),
+          v.z + q.w * t.z + (u.x * t.y - u.y * t.x)};
+}
+// xr_context.cpp:
+XrQuaternionf OldMultiply(const XrQuaternionf& a, const XrQuaternionf& b) {
+  return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+          a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
+}
+XrVector3f OldSandwichRotate(const XrQuaternionf& q, const XrVector3f& v) {
+  const XrQuaternionf p{v.x, v.y, v.z, 0.0f};
+  const XrQuaternionf conj{-q.x, -q.y, -q.z, q.w};
+  const XrQuaternionf r = OldMultiply(OldMultiply(q, p), conj);
+  return {r.x, r.y, r.z};
+}
+
+XrQuaternionf RandomQuat() {
+  float x = Rand(-1, 1), y = Rand(-1, 1), z = Rand(-1, 1), w = Rand(-1, 1);
+  const float n = std::sqrt(x * x + y * y + z * z + w * w);
+  return {x / n, y / n, z / n, w / n};
+}
+
 bool SameBytes(const void* a, const void* b, size_t n) { return std::memcmp(a, b, n) == 0; }
 
 }  // namespace
@@ -244,6 +272,56 @@ int main() {
     math::Mul(m, inv, prod);
     for (int i = 0; i < 16; ++i) inverted = inverted && std::fabs(prod[i / 4][i % 4] - (i % 5 == 0 ? 1.0 : 0.0)) < 1e-9;
     Check(inverted, "m x Invert(m) is the identity");
+  }
+
+  // ---- xr_math --------------------------------------------------------
+  {
+    bool rotSame = true, rotNear = true, multSame = true, conjSame = true, yawSame = true, yawOnlyNear = true,
+         fromYawSame = true;
+    for (int n = 0; n < 2000; ++n) {
+      const XrQuaternionf q = RandomQuat(), r = RandomQuat();
+      const XrVector3f v{Rand(-10, 10), Rand(-10, 10), Rand(-10, 10)};
+      const XrVector3f a = OldRotate(q, v), b = xr_math::Rotate(q, v), c = OldSandwichRotate(q, v);
+      rotSame = rotSame && SameBytes(&a, &b, sizeof(a));
+      rotNear = rotNear && std::fabs(b.x - c.x) < 1e-4f && std::fabs(b.y - c.y) < 1e-4f && std::fabs(b.z - c.z) < 1e-4f;
+      const XrQuaternionf m1 = OldMultiply(q, r), m2 = xr_math::Multiply(q, r);
+      multSame = multSame && SameBytes(&m1, &m2, sizeof(m1));
+      const XrQuaternionf inv1{-q.x, -q.y, -q.z, q.w}, inv2 = xr_math::Conjugate(q);
+      conjSame = conjSame && SameBytes(&inv1, &inv2, sizeof(inv1));
+
+      // compositor.cpp original: closed-form forward, guarded heading.
+      const float fx = -2.0f * (q.x * q.z + q.w * q.y);
+      const float fz = -(1.0f - 2.0f * (q.x * q.x + q.y * q.y));
+      const float oldYaw = std::atan2(-fx, -fz), oldLen2 = fx * fx + fz * fz;
+      float len2 = 0;
+      const float newYaw = xr_math::Yaw(q, &len2);
+      yawSame = yawSame && SameBytes(&oldYaw, &newYaw, sizeof(float)) && SameBytes(&oldLen2, &len2, sizeof(float));
+      // xr_context.cpp original: heading from the sandwich-rotated forward.
+      const XrVector3f fwd = OldSandwichRotate(q, {0.0f, 0.0f, -1.0f});
+      if (oldLen2 > 1e-2f) {  // away from the straight up/down singularity, where both are noisy
+        const float d = std::fabs(std::atan2(-fwd.x, -fwd.z) - newYaw);
+        yawOnlyNear = yawOnlyNear && std::min(d, 6.2831853f - d) < 1e-4f;
+      }
+      const float yaw = Rand(-3.14f, 3.14f);
+      const XrQuaternionf y1{0.0f, std::sin(yaw * 0.5f), 0.0f, std::cos(yaw * 0.5f)}, y2 = xr_math::FromYaw(yaw);
+      fromYawSame = fromYawSame && SameBytes(&y1, &y2, sizeof(y1));
+    }
+    Check(rotSame, "xr_math::Rotate matches the space.cpp/menu.cpp Rotate bit for bit");
+    Check(rotNear, "xr_math::Rotate agrees with xr_context's sandwich Rotate within 1e-4 (not bit-exact)");
+    Check(multSame, "xr_math::Multiply matches the old Multiply bit for bit");
+    Check(conjSame, "xr_math::Conjugate matches the inline conjugates bit for bit");
+    Check(yawSame, "xr_math::Yaw matches compositor's closed-form heading bit for bit");
+    Check(yawOnlyNear, "xr_math::Yaw agrees with xr_context's old heading within 1e-4 rad");
+    Check(fromYawSame, "xr_math::FromYaw matches the old inline quaternion bit for bit");
+
+    // Round trip and the straight-up guard.
+    const XrQuaternionf up{-0.70710678f, 0.0f, 0.0f, 0.70710678f};  // pitch +90 deg about X
+    float len2 = 1;
+    xr_math::Yaw(up, &len2);
+    Check(len2 < 1e-6f, "looking straight up: planarLength2 below the compositor's guard");
+    bool roundTrip = true;
+    for (float y = -3.0f; y <= 3.0f; y += 0.25f) roundTrip = roundTrip && std::fabs(xr_math::Yaw(xr_math::FromYaw(y)) - y) < 1e-5f;
+    Check(roundTrip, "Yaw(FromYaw(y)) == y");
   }
 
   std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures, failures == 1 ? "" : "s");

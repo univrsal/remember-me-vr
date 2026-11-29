@@ -3,11 +3,13 @@
 
 #include "vrcore/math.h"
 #include "vrcore/ue3_space.h"
+#include "vrcore/xr_math.h"
 
 namespace vrcore::ue3 {
 namespace {
 
 using math::kUnitsToRad;
+using xr_math::Rotate;
 
 struct Basis {
   Vec f, r, u;  // forward, right, up axes in UE3 world space
@@ -34,15 +36,6 @@ Basis BasisFromRotator(float pitch, float yaw, float roll) {
 }
 
 int32_t ToUnits(float radians) { return static_cast<int32_t>(std::lround(radians / kUnitsToRad)); }
-
-// Rotate an OpenXR vector by an OpenXR quaternion.
-XrVector3f Rotate(const XrQuaternionf& q, const XrVector3f& v) {
-  // v' = v + 2w(q x v) + 2 q x (q x v)
-  const XrVector3f u{q.x, q.y, q.z};
-  const XrVector3f t{2 * (u.y * v.z - u.z * v.y), 2 * (u.z * v.x - u.x * v.z), 2 * (u.x * v.y - u.y * v.x)};
-  return {v.x + q.w * t.x + (u.y * t.z - u.z * t.y), v.y + q.w * t.y + (u.z * t.x - u.x * t.z),
-          v.z + q.w * t.z + (u.x * t.y - u.y * t.x)};
-}
 
 // OpenXR (x right, y up, z back) -> UE3 local (x forward, y right, z up).
 Vec FromXr(const XrVector3f& v) { return {-v.z, v.x, v.y}; }

@@ -5,6 +5,7 @@
 
 #include "../internal.h"
 #include "vrcore/log.h"
+#include "vrcore/xr_math.h"
 
 namespace vrcore {
 namespace {
@@ -608,13 +609,12 @@ void Compositor::AnchorMenu(XrTime time) {
     head = {(views[0].pose.position.x + views[1].pose.position.x) * 0.5f,
             (views[0].pose.position.y + views[1].pose.position.y) * 0.5f,
             (views[0].pose.position.z + views[1].pose.position.z) * 0.5f};
-    // Forward (-Z) rotated by the head orientation.
-    const XrQuaternionf& q = views[0].pose.orientation;
-    const float fx = -2.0f * (q.x * q.z + q.w * q.y);
-    const float fz = -(1.0f - 2.0f * (q.x * q.x + q.y * q.y));
-    if (fx * fx + fz * fz > 1e-6f) yaw = std::atan2(-fx, -fz);
+    // Heading of the head's forward (-Z) axis; kept at 0 when looking straight up/down.
+    float planarLength2 = 0.0f;
+    const float headYaw = xr_math::Yaw(views[0].pose.orientation, &planarLength2);
+    if (planarLength2 > 1e-6f) yaw = headYaw;
   }
-  menuPose_.orientation = {0.0f, std::sin(yaw * 0.5f), 0.0f, std::cos(yaw * 0.5f)};
+  menuPose_.orientation = xr_math::FromYaw(yaw);
   menuPose_.position = {head.x - std::sin(yaw) * settings_.menuDistance, head.y + settings_.menuHeight,
                         head.z - std::cos(yaw) * settings_.menuDistance};
   menuAnchored_ = true;
