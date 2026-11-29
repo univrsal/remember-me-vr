@@ -45,7 +45,7 @@ struct State {
   std::atomic<float> unitsPerMeter{50.0f};
   std::atomic<vrcore::ue3::BaseOrientation> base{vrcore::ue3::BaseOrientation::YawOnly};
 
-  std::atomic<bool> symmetricProjection{false};
+  std::atomic<bool> symmetricProjection{true};
   bool testFovOverride = false;
   XrFovf testFov[2]{};
 
@@ -459,7 +459,7 @@ void SceneViewHooks::Configure(const vrcore::Config& config, vrcore::Compositor*
   g.unitsPerMeter = config.GetFloat("VR", "WorldScale", g.unitsPerMeter);
   g.base = config.GetString("VR", "CameraOrientation", "yaw") == "full" ? vrcore::ue3::BaseOrientation::Full
                                                                        : vrcore::ue3::BaseOrientation::YawOnly;
-  g.symmetricProjection = config.GetBool("VR", "SymmetricProjection", false);
+  g.symmetricProjection = config.GetBool("VR", "SymmetricProjection", true);
   // Flat test FOV: "game" (the game's own projection) or four angles in degrees
   // for the left eye "left,right,up,down"; the right eye is mirrored.
   const std::string testFov = config.GetString("Stereo", "TestFov", "game");

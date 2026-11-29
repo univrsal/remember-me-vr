@@ -80,6 +80,7 @@ class RememberMe final : public vrcore::Game {
     ue3DumpKey_ = config.GetInt("UE3", "DumpObjectsKey", 0x78);  // F9
     engineHooks_ = config.GetBool("Stereo", "EngineHooks", true);
     disableMotionBlur_ = config.GetBool("VR", "DisableMotionBlur", true);
+    disableDepthOfField_ = config.GetBool("VR", "DisableDepthOfField", false);
     sceneViews_.Configure(config, vrEnabled_ ? &compositor_ : nullptr);
     // Before the gamepad hook: the free camera needs it too.
     rm::free_cam::Configure(config);
@@ -93,7 +94,7 @@ class RememberMe final : public vrcore::Game {
     rm::draw_fixes::Configure(config);
     rm::hide_actors::Configure(config);
     rm::mouse_unlock::Configure(config);
-    rm::menu::Configure(config, {config, vrEnabled_ ? &compositor_ : nullptr, &sceneViews_, &disableMotionBlur_});
+    rm::menu::Configure(config, {config, vrEnabled_ ? &compositor_ : nullptr, &sceneViews_, &disableMotionBlur_, &disableDepthOfField_});
     deviceState_.fixDneResolution = config.GetBool("Stereo", "FixDNEResolution", true);
     VR_LOG_INFO("VR %s: mode %s, screen fallback %.1f m wide at %.1f m, recenter key 0x%02x",
                 vrEnabled_ ? "on" : "off", vr.mode == vrcore::Compositor::Mode::Stereo ? "stereo" : "screen",
@@ -190,7 +191,10 @@ class RememberMe final : public vrcore::Game {
       }
       sbsKeyDown_ = down;
     }
-    if (engineHooksInstalled_) UpdateMotionBlur();
+    if (engineHooksInstalled_) {
+      UpdateMotionBlur();
+      UpdateDepthOfField();
+    }
     rm::renderer_hooks::ViewRect left{}, right{};
     const bool stereoFrame = rm::renderer_hooks::StereoViewRects(left, right);
     rm::sensen_stereo::EndFrame();
@@ -224,27 +228,51 @@ class RememberMe final : public vrcore::Game {
   // While switched off (also from the config menu) the game's value is
   // remembered and put back when it's switched on again.
   void UpdateMotionBlur() {
-    const uintptr_t address =
-        reinterpret_cast<uintptr_t>(vrcore::Exe().FromPreferredVA(rm::kSystemSettings)) + rm::kSystemSettingsAllowMotionBlur;
+    ForceSettingOff(rm::kSystemSettingsAllowMotionBlur, disableMotionBlur_.load(), motionBlur_, "motion blur",
+                    "bAllowMotionBlur");
+  }
+
+  // Same for GSystemSettings.bAllowDepthOfField (the Unreal depth-of-field blur).
+  void UpdateDepthOfField() {
+    ForceSettingOff(rm::kSystemSettingsAllowDepthOfField, disableDepthOfField_.load(), depthOfField_, "depth of field",
+                    "bAllowDepthOfField");
+  }
+
+  // A GSystemSettings UBOOL the mod keeps at 0 while `force` is set.
+  struct ForcedSetting {
+    bool forced = false;
+    bool logged = false;
+    bool invalid = false;  // the field doesn't hold a boolean: wrong offset, left alone
+    uint32_t original = 1;
+  };
+
+  void ForceSettingOff(uint32_t offset, bool force, ForcedSetting& s, const char* what, const char* field) {
+    if (s.invalid) return;
+    const uintptr_t address = reinterpret_cast<uintptr_t>(vrcore::Exe().FromPreferredVA(rm::kSystemSettings)) + offset;
     uint32_t value = 0;
     if (!vrcore::mem::Read(address, value)) return;
-    if (!disableMotionBlur_.load()) {
-      if (motionBlurForced_) {
-        motionBlurForced_ = false;
-        *reinterpret_cast<volatile uint32_t*>(address) = motionBlurOriginal_;
-        VR_LOG_INFO("motion blur: restored the game's setting (%u)", motionBlurOriginal_);
+    if (value > 1) {
+      s.invalid = true;
+      VR_LOG_WARN("%s: GSystemSettings+0x%02x holds 0x%08x, not a boolean; not touching it", what, offset, value);
+      return;
+    }
+    if (!force) {
+      if (s.forced) {
+        s.forced = false;
+        *reinterpret_cast<volatile uint32_t*>(address) = s.original;
+        VR_LOG_INFO("%s: restored the game's setting (%u)", what, s.original);
       }
       return;
     }
-    if (!motionBlurForced_) {
-      motionBlurForced_ = true;
-      motionBlurOriginal_ = value;
-      if (!motionBlurLogged_) {
-        motionBlurLogged_ = true;
-        VR_LOG_INFO("motion blur: GSystemSettings.bAllowMotionBlur was %u; disabled", value);
+    if (!s.forced) {
+      s.forced = true;
+      s.original = value;
+      if (!s.logged) {
+        s.logged = true;
+        VR_LOG_INFO("%s: GSystemSettings.%s was %u; disabled", what, field, value);
       }
     } else if (value != 0) {
-      motionBlurOriginal_ = value;  // the game reapplied its settings: remember what it wants
+      s.original = value;  // the game reapplied its settings: remember what it wants
     }
     if (value != 0) *reinterpret_cast<volatile uint32_t*>(address) = 0;
   }
@@ -273,9 +301,9 @@ class RememberMe final : public vrcore::Game {
   }
   bool engineHooks_ = true;
   std::atomic<bool> disableMotionBlur_{true};
-  bool motionBlurLogged_ = false;
-  bool motionBlurForced_ = false;
-  uint32_t motionBlurOriginal_ = 1;
+  ForcedSetting motionBlur_;
+  std::atomic<bool> disableDepthOfField_{false};
+  ForcedSetting depthOfField_;
   bool engineHooksInstalled_ = false;
   bool sbsKeyDown_ = false;
   rm::SceneViewHooks sceneViews_;

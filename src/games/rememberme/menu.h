@@ -28,6 +28,7 @@ struct Targets {
   vrcore::Compositor* compositor = nullptr;   // null without VR
   SceneViewHooks* sceneViews = nullptr;
   std::atomic<bool>* disableMotionBlur = nullptr;
+  std::atomic<bool>* disableDepthOfField = nullptr;
 };
 
 void Configure(const vrcore::Config& config, const Targets& targets);
