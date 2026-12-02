@@ -1,0 +1,25 @@
+#pragma once
+
+#include "vrcore/config.h"
+
+namespace ens::window {
+
+// Starts the game windowed at [Window] Width x Height.
+//
+// Enslaved's PC port is fullscreen-only: UGameEngine::Init (0x00864D00) passes
+// a constant TRUE as Fullscreen to CreateViewportFrame (sized to the desktop
+// with GetSystemMetrics) and to the follow-up Resize to [SystemSettings]
+// ResX/ResY. The -windowed switch is parsed but its result discarded.
+//
+// So FWindowsViewport::Resize (0x0158ACE0, __thiscall: SizeX, SizeY,
+// Fullscreen, PosX, PosY), which the viewport's constructor and every later
+// size change go through, is hooked: a fullscreen request becomes a window of
+// the configured size; windowed requests (e.g. dragging the window border) pass
+// through unchanged.
+//
+// Call Configure and Install from Game::OnAttach: the viewport is created
+// during engine init, and the exe has no SteamStub, so its code is final then.
+void Configure(const vrcore::Config& config);
+void Install(bool knownBuild);
+
+}  // namespace ens::window

@@ -1,0 +1,35 @@
+Enslaved VR mod (early development)
+===================================
+
+Not playable in VR yet. This build starts the game in a window of a set
+size and maps the engine's objects for development.
+
+Install
+-------
+1. Extract this archive into the game's install folder (the one that
+   contains Binaries/, Engine/ and MonkeyGame/). The files go to:
+
+     Binaries/Win32/dinput8.dll
+     Binaries/Win32/EnslavedVR.ini
+
+Linux (Proton):
+  - Set the game's Steam launch options to
+
+      WINEDLLOVERRIDES="dinput8=n,b" %command%
+
+Window size
+-----------
+The game itself only runs fullscreen. With [Window] Windowed=1 in
+EnslavedVR.ini it runs in a window of Width x Height (default 1280x720)
+instead; Windowed=0 leaves it fullscreen.
+
+Files
+-----
+Settings: Binaries/Win32/EnslavedVR.ini ([Core] Enabled=0 turns the mod off)
+Log:      Binaries/Win32/EnslavedVR.log
+
+Uninstall
+---------
+Delete Binaries/Win32/dinput8.dll, EnslavedVR.ini and EnslavedVR.log.
+
+More documentation: https://github.com/univrsal/remember-me-vr

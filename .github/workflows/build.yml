@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        game: [rememberme]
+        game: [rememberme, enslaved]
     steps:
       - uses: actions/checkout@v7
         with:

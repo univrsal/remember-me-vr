@@ -20,6 +20,7 @@ src/
                             OpenXR (xr/), UE3 reflection and space conversions (ue3/)
     proxy/<dll>/            proxy DLL implementations (forwarding exports + .def)
     loader/                 hot-reload loader: the proxy DLL of development builds (see hot-reload.md)
+  games/enslaved/         Enslaved module (early: windowed start, UE3 dumps; no VR yet)
   games/rememberme/       Remember Me module
     game.cpp                vrcore::Game implementation
     RememberMeVR.ini        default config

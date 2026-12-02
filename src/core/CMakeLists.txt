@@ -2,6 +2,7 @@
 # An OBJECT library, so DllMain and other unreferenced-but-needed objects are
 # always linked into the final DLL (a static library would drop them).
 add_library(vrcore OBJECT
+  src/command_line.cpp
   src/config.cpp
   src/d3d9_hooks.cpp
   src/dllmain.cpp

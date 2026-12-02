@@ -46,6 +46,8 @@ int main(int argc, char** argv) {
   if (FAILED(hr) || !di) return Fail("DirectInput8Create", hr);
   di->Release();
   std::printf("ok: DirectInput8Create forwarded\n");
+  // What the exe would see if it read its command line now (mods may add switches).
+  std::printf("command line: %ls\n", GetCommandLineW());
 
   HMODULE d3d9 = LoadLibraryW(L"d3d9.dll");
   auto create9 = reinterpret_cast<Direct3DCreate9_t>(
