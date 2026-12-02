@@ -16,6 +16,7 @@
 | [building.md](building.md) | Building with mingw-w64 on Linux |
 | [testing.md](testing.md) | Unit test and Wine/Proton smoke tests |
 | [deploying.md](deploying.md) | Installing a dev build into the game folder |
+| [hot-reload.md](hot-reload.md) | Reloading a rebuilt mod while the game runs |
 | [packaging.md](packaging.md) | Release zips, CI and tagging a release |
 | [adding-a-game.md](adding-a-game.md) | Adding a module for another game |
 

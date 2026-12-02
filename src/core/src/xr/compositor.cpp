@@ -652,9 +652,13 @@ void Compositor::DestroyVulkan() {
   vkDevice_ = VK_NULL_HANDLE;
 }
 
-void Compositor::Shutdown() {
+void Compositor::Shutdown(IDirect3DDevice9* device) {
   stereoReady_ = false;
+  DxvkInterop dxvk;
+  if (device && QueryDxvkInterop(device, dxvk, /*quiet=*/true)) queueDevice_ = dxvk.device;
   DestroySwapchains();
+  queueDevice_ = nullptr;
+  ReleaseDxvkInterop(dxvk);
   input_.Reset();
   xr_.Shutdown();
   DestroyVulkan();

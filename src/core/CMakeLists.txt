@@ -28,3 +28,6 @@ target_link_libraries(vrcore PUBLIC minhook vulkan_headers openxr_headers)
 target_compile_definitions(vrcore PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
 # -Wno-missing-field-initializers: `VkFoo foo{VK_STRUCTURE_TYPE_FOO}` zero-fills the rest by design.
 target_compile_options(vrcore PUBLIC -Wall -Wextra -Wno-missing-field-initializers)
+if(VRMOD_HOT_RELOAD)
+  target_compile_definitions(vrcore PUBLIC VRCORE_HOT_RELOAD)
+endif()

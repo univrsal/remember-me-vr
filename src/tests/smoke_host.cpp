@@ -27,9 +27,13 @@ int Fail(const char* what, long code = 0) {
 
 }  // namespace
 
-// Usage: smoke_host.exe [frames]   (default 4; use more to let an OpenXR session start)
+// Usage: smoke_host.exe [frames] [ms per frame]
+//   frames: default 4; use more to let an OpenXR session start.
+//   ms per frame: sleep between frames (default 0), e.g. to rebuild the module
+//   of a hot-reload build while the host runs.
 int main(int argc, char** argv) {
   const int frames = argc > 1 ? std::atoi(argv[1]) : 4;
+  const int frameMs = argc > 2 ? std::atoi(argv[2]) : 0;
   // Same order as the game: the proxy is a load-time import there; here we load it first.
   HMODULE dinput = LoadLibraryW(L"dinput8.dll");
   if (!dinput) return Fail("LoadLibrary(dinput8.dll)", GetLastError());
@@ -68,6 +72,7 @@ int main(int argc, char** argv) {
     device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(t, 64, 255 - t), 1.0f, 0);
     hr = device->Present(nullptr, nullptr, nullptr, nullptr);
     if (FAILED(hr)) return Fail("Present", hr);
+    if (frameMs > 0) Sleep(static_cast<DWORD>(frameMs));
   }
   hr = device->Reset(&pp);
   if (FAILED(hr)) return Fail("Reset", hr);

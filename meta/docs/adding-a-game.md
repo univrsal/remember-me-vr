@@ -7,4 +7,6 @@
 2. Pick a proxy DLL the game imports, and that isn't `d3d9.dll` (that would replace DXVK). If `src/core/proxy/<dll>/` doesn't exist yet, add one modelled on `src/core/proxy/dinput8/`.
 3. Configure with `-DVRMOD_GAME=<name>` and add the game to the CI matrix.
 
+For [hot reload](hot-reload.md), name the target after `GameInfo::modName` and implement `Game::OnUnload` (release the D3D9 resources, call `Compositor::Shutdown(device)`, undo writes to game memory).
+
 `Game::OnDeviceCreated` is the first safe point to hook game code. On SteamStub-protected executables, `.text` is still encrypted while `DllMain` runs.

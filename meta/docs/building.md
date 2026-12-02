@@ -21,4 +21,6 @@ cmake --build --preset mingw-i686-release
 
 To build another game module, add `-DVRMOD_GAME=<name>` to the configure step (default `rememberme`).
 
+For development, the `mingw-i686-hotreload` preset builds a variant that can replace the mod while the game runs; see [hot-reload.md](hot-reload.md).
+
 Next: [testing.md](testing.md), [deploying.md](deploying.md), [packaging.md](packaging.md).

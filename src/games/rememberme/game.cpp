@@ -218,6 +218,21 @@ class RememberMe final : public vrcore::Game {
 
   void OnDetach() override { VR_LOG_INFO("frames presented: %" PRIu64, frames_); }
 
+  void OnUnload(IDirect3DDevice9* device) override {
+    if (device) {
+      compositor_.Shutdown(device);
+      rm::mirror::ReleaseDeviceResources();
+      rm::menu::Shutdown();
+    }
+    // The next generation forces it off again if it should be.
+    if (engineHooksInstalled_ && motionBlurForced_) {
+      const uintptr_t address = reinterpret_cast<uintptr_t>(vrcore::Exe().FromPreferredVA(rm::kSystemSettings)) +
+                                rm::kSystemSettingsAllowMotionBlur;
+      *reinterpret_cast<volatile uint32_t*>(address) = motionBlurOriginal_;
+    }
+    VR_LOG_INFO("frames presented: %" PRIu64, frames_);
+  }
+
  private:
   // GSystemSettings.bAllowMotionBlur = false, kept that way every frame (the
   // game may reapply its settings, e.g. after a resolution change).

@@ -81,7 +81,9 @@ class Compositor {
   void OnDeviceChanged();
   // Tears down OpenXR + Vulkan objects. Only while the D3D9 device is alive;
   // there is intentionally no destructor cleanup (see xr::Context).
-  void Shutdown();
+  // Presenting thread; with `device` (DXVK) the swapchains are destroyed under
+  // DXVK's submission-queue lock, as OnPresent does.
+  void Shutdown(IDirect3DDevice9* device = nullptr);
 
   // Game thread: eye poses/FOVs predicted for the frame about to be rendered.
   // False when stereo isn't available (render mono then).

@@ -563,4 +563,13 @@ void ReleaseDeviceResources() {
   g_texture = nullptr;
 }
 
+void Shutdown() {
+  ReleaseDeviceResources();
+  if (g_backendReady) ImGui_ImplDX9_Shutdown();
+  g_backendReady = false;
+  g_device = nullptr;
+  if (g_imguiReady) ImGui::DestroyContext();
+  g_imguiReady = false;
+}
+
 }  // namespace rm::menu

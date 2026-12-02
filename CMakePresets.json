@@ -19,10 +19,17 @@
       "inherits": "mingw-i686-base",
       "displayName": "mingw-w64 i686, RelWithDebInfo",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
+      "name": "mingw-i686-hotreload",
+      "inherits": "mingw-i686-base",
+      "displayName": "mingw-w64 i686, RelWithDebInfo, hot-reloadable (development)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "VRMOD_HOT_RELOAD": "ON" }
     }
   ],
   "buildPresets": [
     { "name": "mingw-i686-debug",   "configurePreset": "mingw-i686-debug" },
-    { "name": "mingw-i686-release", "configurePreset": "mingw-i686-release" }
+    { "name": "mingw-i686-release", "configurePreset": "mingw-i686-release" },
+    { "name": "mingw-i686-hotreload", "configurePreset": "mingw-i686-hotreload" }
   ]
 }

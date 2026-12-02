@@ -57,6 +57,18 @@ class Game {
   virtual bool LetterboxPresent() const { return false; }
 
   virtual void OnDetach() {}
+
+  // Hot reload (VRMOD_HOT_RELOAD builds only): this module is about to be
+  // replaced by a rebuilt one. All hooks are already disabled. Release
+  // everything the next generation can't take over or would create again: D3D9
+  // resources, the OpenXR session (Compositor::Shutdown), ImGui contexts; undo
+  // writes to game memory. Plain state worth keeping can be handed over with
+  // vrcore::hot_reload::Store().
+  // `device` non-null: on the render thread right after a Present, the device
+  // alive. Null: the device didn't exist yet (any thread).
+  // The next generation gets OnAttach, then (if the device exists)
+  // OnDirect3DCreated and OnDeviceCreated on the render thread, as at startup.
+  virtual void OnUnload(IDirect3DDevice9* device) { (void)device; }
 };
 
 // Provided by the game module.

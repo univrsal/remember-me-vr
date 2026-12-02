@@ -2,12 +2,15 @@
 // Present/Reset and swapchain Present. Hooks are vtable-slot inline hooks, so
 // they apply to every object of the implementing class (DXVK or native).
 
+#include <atomic>
+
 #include <d3d9.h>
 
 #include "internal.h"
 #include "vrcore/dxvk_interop.h"
 #include "vrcore/game.h"
 #include "vrcore/hook.h"
+#include "vrcore/hot_reload.h"
 #include "vrcore/letterbox.h"
 #include "vrcore/log.h"
 #include "vrcore/scene_tap.h"
@@ -41,6 +44,16 @@ SwapChainPresent_t g_origSwapChainPresent = nullptr;
 // DXVK's device Present may call into the swapchain's Present; only report the outermost one.
 thread_local bool t_inPresent = false;
 uint64_t g_presentCount = 0;
+
+// The game's device (identity only, not ref-counted), once created or adopted.
+IDirect3DDevice9* g_device = nullptr;
+// Hot reload: a device taken over from the previous generation whose setup
+// (FinishAdopt) still has to run on the render thread. Set (on the loader's
+// thread) before the Present hooks go live.
+std::atomic<IDirect3DDevice9*> g_adoptPending{nullptr};
+
+constexpr const char* kStoreDevice = "vrcore.d3d9.device";
+constexpr const char* kStoreSwapChain = "vrcore.d3d9.swapchain";
 
 // Letterboxing (Game::LetterboxPresent): when the game presents its whole
 // backbuffer into a window of another aspect ratio, a destination rect that
@@ -153,7 +166,16 @@ void LogLetterbox(const RECT& r) {
               r.right - r.left, r.bottom - r.top);
 }
 
+void FinishAdopt(IDirect3DDevice9* device);
+
 void NotifyPresent(IDirect3DDevice9* device, const char* via) {
+  if (g_adoptPending) {
+    // Its draw hooks only just went in: this frame's scene/UI state is partial,
+    // so the game module sees its first frame at the next Present.
+    FinishAdopt(device);
+    NoteHangWatchdogPresent();
+    return;
+  }
   if (++g_presentCount == 1) VR_LOG_INFO("first Present (via %s)", via);
   NoteHangWatchdogPresent();
   GetGame().OnPresent(device);
@@ -183,6 +205,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* self, const RECT* src, c
   const HRESULT hr = g_origPresent(self, src, dst, wnd, dirty);
   scene_tap::detail::EndFrame();
   t_inPresent = false;
+  if (ReloadPending()) UnloadForReload(self);
   return hr;
 }
 
@@ -214,6 +237,13 @@ HRESULT STDMETHODCALLTYPE HookSwapChainPresent(IDirect3DSwapChain9* self, const 
   const HRESULT hr = g_origSwapChainPresent(self, src, dst, wnd, dirty, flags);
   scene_tap::detail::EndFrame();
   t_inPresent = false;
+  if (ReloadPending()) {
+    IDirect3DDevice9* owner = nullptr;
+    if (SUCCEEDED(self->GetDevice(&owner)) && owner) {
+      UnloadForReload(owner);
+      owner->Release();
+    }
+  }
   return hr;
 }
 
@@ -232,22 +262,34 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* self, D3DPRESENT_PARAMETER
   return hr;
 }
 
-void HookDevice(IDirect3DDevice9* device) {
-  scene_tap::detail::InstallHooks(device);
+// Present/Reset hooks. Only reads the vtables, so it's safe off the render
+// thread (hot reload adopts the device from the loader's thread).
+void HookPresentPaths(IDirect3DDevice9* device, IDirect3DSwapChain9* swapchain) {
   if (!g_origPresent) {
     hook::InstallVTable("IDirect3DDevice9::Present", device, kDevice_Present, &HookPresent, &g_origPresent);
     hook::InstallVTable("IDirect3DDevice9::Reset", device, kDevice_Reset, &HookReset, &g_origReset);
   }
-  if (!g_origSwapChainPresent) {
-    IDirect3DSwapChain9* swapchain = nullptr;
-    using GetSwapChain_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, UINT, IDirect3DSwapChain9**);
-    auto getSwapChain = reinterpret_cast<GetSwapChain_t>((*reinterpret_cast<void***>(device))[kDevice_GetSwapChain]);
-    if (SUCCEEDED(getSwapChain(device, 0, &swapchain)) && swapchain) {
-      hook::InstallVTable("IDirect3DSwapChain9::Present", swapchain, kSwapChain_Present, &HookSwapChainPresent,
-                          &g_origSwapChainPresent);
-      swapchain->Release();
-    }
+  if (!g_origSwapChainPresent && swapchain) {
+    hook::InstallVTable("IDirect3DSwapChain9::Present", swapchain, kSwapChain_Present, &HookSwapChainPresent,
+                        &g_origSwapChainPresent);
   }
+}
+
+// The implicit swapchain, AddRef'd, bypassing our hooks' callers.
+IDirect3DSwapChain9* ImplicitSwapChain(IDirect3DDevice9* device) {
+  IDirect3DSwapChain9* swapchain = nullptr;
+  using GetSwapChain_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, UINT, IDirect3DSwapChain9**);
+  auto getSwapChain = reinterpret_cast<GetSwapChain_t>((*reinterpret_cast<void***>(device))[kDevice_GetSwapChain]);
+  if (FAILED(getSwapChain(device, 0, &swapchain))) return nullptr;
+  return swapchain;
+}
+
+void HookDevice(IDirect3DDevice9* device) {
+  g_device = device;
+  scene_tap::detail::InstallHooks(device);
+  IDirect3DSwapChain9* swapchain = ImplicitSwapChain(device);
+  HookPresentPaths(device, swapchain);
+  if (swapchain) swapchain->Release();
 }
 
 HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* self, UINT adapter, D3DDEVTYPE type, HWND focus,
@@ -275,6 +317,33 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* self, UINT adapter, D3DDE
   GetGame().OnDeviceCreated(device, *params, onDxvk ? &interop : nullptr);
   ReleaseDxvkInterop(interop);
   return hr;
+}
+
+void NotifyDirect3DCreated();
+void HookDirect3D(IDirect3D9* d3d);
+
+// Hot reload, render thread: the rest of what CreateDevice does for a new
+// device, for the one adopted from the previous generation.
+void FinishAdopt(IDirect3DDevice9* device) {
+  g_adoptPending = nullptr;
+  VR_LOG_INFO("hot reload: taking over device %p", static_cast<void*>(device));
+  IDirect3D9* d3d = nullptr;
+  if (SUCCEEDED(device->GetDirect3D(&d3d)) && d3d) {
+    HookDirect3D(d3d);
+    CaptureDxvkInstanceExtensions(d3d);
+    d3d->Release();
+  }
+  scene_tap::detail::InstallHooks(device);
+  NotifyDirect3DCreated();
+  D3DPRESENT_PARAMETERS params{};
+  if (IDirect3DSwapChain9* swapchain = ImplicitSwapChain(device)) {
+    swapchain->GetPresentParameters(&params);
+    swapchain->Release();
+  }
+  DxvkInterop interop;
+  const bool onDxvk = QueryDxvkInterop(device, interop);
+  GetGame().OnDeviceCreated(device, params, onDxvk ? &interop : nullptr);
+  ReleaseDxvkInterop(interop);
 }
 
 // Once, for the first Direct3DCreate9(Ex).
@@ -311,6 +380,37 @@ HRESULT WINAPI HookDirect3DCreate9Ex(UINT sdkVersion, IDirect3D9Ex** out) {
 }
 
 }  // namespace
+
+bool HasDevice() { return g_device != nullptr; }
+
+void ReleaseD3D9Resources() {
+  scene_tap::detail::ReleaseDeviceResources();
+  ReleaseDownscale();
+}
+
+void StoreDeviceForReload(IDirect3DDevice9* device) {
+  // Identities only: the game owns both, and the device keeps its implicit
+  // swapchain alive. The next generation only reads their vtables before it
+  // is on the render thread again.
+  IDirect3DSwapChain9* swapchain = ImplicitSwapChain(device);
+  hot_reload::Store(kStoreDevice, device);
+  hot_reload::Store(kStoreSwapChain, swapchain);
+  if (swapchain) swapchain->Release();
+}
+
+void AdoptDevice() {
+  IDirect3DDevice9* device = nullptr;
+  IDirect3DSwapChain9* swapchain = nullptr;
+  if (!hot_reload::Fetch(kStoreDevice, device) || !device) {
+    VR_LOG_INFO("hot reload: no game device yet; waiting for CreateDevice");
+    return;
+  }
+  hot_reload::Fetch(kStoreSwapChain, swapchain);
+  VR_LOG_INFO("hot reload: adopting device %p; setup continues at the next Present", static_cast<void*>(device));
+  g_device = device;
+  g_adoptPending = device;
+  HookPresentPaths(device, swapchain);
+}
 
 bool InstallD3D9Hooks() {
   // d3d9.dll is a static import of the game, so it's usually loaded already.

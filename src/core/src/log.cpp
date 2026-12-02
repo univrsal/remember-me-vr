@@ -5,6 +5,8 @@
 
 #include <windows.h>
 
+#include "internal.h"
+
 namespace vrcore::log {
 namespace {
 
@@ -29,11 +31,23 @@ const char* Tag(Level level) {
 
 void Open(const wchar_t* path) {
   AcquireSRWLockExclusive(&g_lock);
-  if (!g_file) {
+  if (const VrModHost* host = detail::Host()) {
+    // Hot reload: the loader owns the file, so the log runs on across reloads.
+    QueryPerformanceFrequency(&g_freq);
+    g_start.QuadPart = host->logStart;
+  } else if (!g_file) {
     g_file = _wfopen(path, L"w");
     QueryPerformanceFrequency(&g_freq);
     QueryPerformanceCounter(&g_start);
   }
+  ReleaseSRWLockExclusive(&g_lock);
+}
+
+void Close() {
+  AcquireSRWLockExclusive(&g_lock);
+  if (g_file) fclose(g_file);
+  g_file = nullptr;
+  g_level = Level::Off;
   ReleaseSRWLockExclusive(&g_lock);
 }
 
@@ -65,6 +79,10 @@ void WriteV(Level level, const char* fmt, va_list args) {
   char line[2200];
   snprintf(line, sizeof(line), "[%10.3f] [%5lu] %s %s\n", seconds, GetCurrentThreadId(), Tag(level), message);
 
+  if (const VrModHost* host = detail::Host()) {
+    host->logWrite(line);
+    return;
+  }
   AcquireSRWLockExclusive(&g_lock);
   if (g_file) {
     fputs(line, g_file);

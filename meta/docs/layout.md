@@ -19,6 +19,7 @@ src/
     src/                    DllMain, D3D9 hooks (Direct3DCreate9 -> CreateDevice -> Present/Reset),
                             OpenXR (xr/), UE3 reflection and space conversions (ue3/)
     proxy/<dll>/            proxy DLL implementations (forwarding exports + .def)
+    loader/                 hot-reload loader: the proxy DLL of development builds (see hot-reload.md)
   games/rememberme/       Remember Me module
     game.cpp                vrcore::Game implementation
     RememberMeVR.ini        default config

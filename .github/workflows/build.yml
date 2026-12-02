@@ -36,6 +36,12 @@ jobs:
       - name: Build
         run: cmake --build --preset mingw-i686-release
 
+      # Development variant (meta/docs/hot-reload.md): only checked to compile.
+      - name: Build (hot-reload variant)
+        run: |
+          cmake --preset mingw-i686-hotreload -DVRMOD_GAME=${{ matrix.game }}
+          cmake --build --preset mingw-i686-hotreload
+
       - name: Unit tests (host)
         run: meta/tools/space-test.sh
 

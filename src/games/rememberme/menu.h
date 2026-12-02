@@ -42,5 +42,7 @@ void DrawToWindow(IDirect3DDevice9* device);
 
 // Before a device Reset (D3DPOOL_DEFAULT resources must be released).
 void ReleaseDeviceResources();
+// Hot reload: ReleaseDeviceResources, and the ImGui backend and context too.
+void Shutdown();
 
 }  // namespace rm::menu

@@ -13,6 +13,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(VRMOD_GAME "rememberme" CACHE STRING "Game module to build (directory under src/games/)")
+option(VRMOD_HOT_RELOAD
+  "Development build: the proxy DLL is a small loader that (re)loads the mod from <ModName>.dll when it's rebuilt"
+  OFF)
 
 include(FetchContent)
 

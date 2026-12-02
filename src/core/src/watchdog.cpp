@@ -32,6 +32,8 @@ std::atomic<const char*> g_note{nullptr};
 std::atomic<DWORD> g_noteThread{0};
 DWORD g_thresholdMs = 0;
 DWORD g_watchdogThread = 0;
+HANDLE g_watchdogHandle = nullptr;
+HANDLE g_stopEvent = nullptr;  // set by StopHangWatchdog (hot reload)
 
 struct Module {
   uintptr_t start, end;
@@ -184,8 +186,7 @@ void DumpAllThreads() {
 
 DWORD WINAPI WatchdogMain(void*) {
   bool dumped = false;
-  for (;;) {
-    Sleep(500);
+  while (WaitForSingleObject(g_stopEvent, 500) == WAIT_TIMEOUT) {
     const uint64_t last = g_lastPresentMs.load();
     if (last == 0) continue;
     const uint64_t idle = GetTickCount64() - last;
@@ -199,6 +200,7 @@ DWORD WINAPI WatchdogMain(void*) {
       DumpAllThreads();
     }
   }
+  return 0;
 }
 
 }  // namespace
@@ -206,8 +208,19 @@ DWORD WINAPI WatchdogMain(void*) {
 void StartHangWatchdog(unsigned seconds) {
   if (seconds == 0 || g_thresholdMs) return;
   g_thresholdMs = seconds * 1000;
-  HANDLE thread = CreateThread(nullptr, 0, &WatchdogMain, nullptr, 0, &g_watchdogThread);
-  if (thread) CloseHandle(thread);
+  if (!g_stopEvent) g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  ResetEvent(g_stopEvent);
+  g_watchdogHandle = CreateThread(nullptr, 0, &WatchdogMain, nullptr, 0, &g_watchdogThread);
+}
+
+void StopHangWatchdog() {
+  if (!g_watchdogHandle) return;
+  SetEvent(g_stopEvent);
+  // A dump in progress suspends other threads only briefly; give it time to finish.
+  if (WaitForSingleObject(g_watchdogHandle, 5000) != WAIT_OBJECT_0) VR_LOG_WARN("hang watchdog did not stop");
+  CloseHandle(g_watchdogHandle);
+  g_watchdogHandle = nullptr;
+  g_thresholdMs = 0;
 }
 
 void NoteHangWatchdogPresent() { g_lastPresentMs.store(GetTickCount64()); }
