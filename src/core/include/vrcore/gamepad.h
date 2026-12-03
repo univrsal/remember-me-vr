@@ -20,13 +20,28 @@ namespace vrcore::gamepad {
 // The packet number the game sees changes whenever what it sees changes.
 //
 // VR controller mapping (Index; Touch analogous: X/Y/A/B, menu = Start):
-//   thumbsticks (+click) -> sticks (+LS/RS), triggers -> LT/RT,
-//   grips -> LB/RB, right A/B -> A/B, left A/B -> X/Y,
-//   right trackpad press -> Start, left trackpad press: centre -> Back,
-//   edges -> D-pad.
+//   fixed: thumbsticks -> sticks, triggers -> LT/RT, left trackpad press at
+//   the edges -> D-pad, Touch menu -> Start;
+//   per game (Mapping) and per INI ([Input] LeftA=Y, ...): the face buttons,
+//   grips, stick clicks, right trackpad press and left trackpad centre press.
+
+// The VR controller inputs that act as one Xbox button each.
+enum class Source { LeftA, LeftB, RightA, RightB, LeftGrip, RightGrip, LeftStick, RightStick, RightPad, LeftPadCentre, Count };
+
+// XINPUT_GAMEPAD_* button per Source (0: none).
+struct Mapping {
+  WORD button[static_cast<int>(Source::Count)];
+};
+
+// right A/B -> A/B, left A/B -> X/Y, grips -> LB/RB, stick clicks -> LS/RS,
+// right trackpad press -> Start, left trackpad centre press -> Back.
+Mapping DefaultMapping();
 
 // `compositor`: null = no VR controllers (the pad is only read and hidden).
-void Configure(const vrcore::Config& config, vrcore::Compositor* compositor);
+// `mapping`: the game's layout; [Input] keys named after the Source
+// (LeftA, RightGrip, LeftPadCentre, ...) override it with A, B, X, Y, LB, RB,
+// LS, RS, Start, Back, Up, Down, Left, Right or None.
+void Configure(const vrcore::Config& config, vrcore::Compositor* compositor, const Mapping& mapping = DefaultMapping());
 // early: from DllMain (xinput1_3 must already be loaded: the game imports it;
 // no LoadLibrary there); otherwise loads it if needed. Installs once.
 void Install(bool early);

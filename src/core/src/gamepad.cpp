@@ -4,7 +4,9 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <mutex>
+#include <string>
 
 #include "vrcore/hook.h"
 #include "vrcore/input_capture.h"
@@ -30,6 +32,44 @@ std::mutex g_mutex;  // XInput may be polled from more than one thread
 XINPUT_GAMEPAD g_last{};
 DWORD g_packet = 0;
 bool g_grip[2] = {false, false};
+Mapping g_mapping = DefaultMapping();
+
+constexpr const char* kSourceKeys[] = {"LeftA",     "LeftB",      "RightA",   "RightB",       "LeftGrip",
+                                       "RightGrip", "LeftStick",  "RightStick", "RightPad", "LeftPadCentre"};
+static_assert(std::size(kSourceKeys) == static_cast<size_t>(Source::Count));
+
+struct ButtonName {
+  const char* name;
+  WORD button;
+};
+constexpr ButtonName kButtons[] = {
+    {"A", XINPUT_GAMEPAD_A},
+    {"B", XINPUT_GAMEPAD_B},
+    {"X", XINPUT_GAMEPAD_X},
+    {"Y", XINPUT_GAMEPAD_Y},
+    {"LB", XINPUT_GAMEPAD_LEFT_SHOULDER},
+    {"RB", XINPUT_GAMEPAD_RIGHT_SHOULDER},
+    {"LS", XINPUT_GAMEPAD_LEFT_THUMB},
+    {"RS", XINPUT_GAMEPAD_RIGHT_THUMB},
+    {"Start", XINPUT_GAMEPAD_START},
+    {"Back", XINPUT_GAMEPAD_BACK},
+    {"Up", XINPUT_GAMEPAD_DPAD_UP},
+    {"Down", XINPUT_GAMEPAD_DPAD_DOWN},
+    {"Left", XINPUT_GAMEPAD_DPAD_LEFT},
+    {"Right", XINPUT_GAMEPAD_DPAD_RIGHT},
+    {"None", 0},
+};
+
+const char* ButtonText(WORD button) {
+  for (const ButtonName& b : kButtons) {
+    if (b.button == button) return b.name;
+  }
+  return "?";
+}
+
+void Set(WORD& buttons, bool on, Source source) {
+  if (on) buttons |= g_mapping.button[static_cast<int>(source)];
+}
 
 SHORT Axis(float v) {
   v = std::clamp(v, -1.0f, 1.0f);
@@ -47,24 +87,25 @@ XINPUT_GAMEPAD FromControllers(const vrcore::xr::ControllerState& s) {
   pad.bLeftTrigger = Trigger(s.trigger[0]);
   pad.bRightTrigger = Trigger(s.trigger[1]);
   WORD b = 0;
-  if (s.primary[1]) b |= XINPUT_GAMEPAD_A;
-  if (s.secondary[1]) b |= XINPUT_GAMEPAD_B;
-  if (s.primary[0]) b |= XINPUT_GAMEPAD_X;
-  if (s.secondary[0]) b |= XINPUT_GAMEPAD_Y;
+  Set(b, s.primary[0], Source::LeftA);
+  Set(b, s.secondary[0], Source::LeftB);
+  Set(b, s.primary[1], Source::RightA);
+  Set(b, s.secondary[1], Source::RightB);
   // Grips with a little hysteresis (analog squeeze).
   for (int h = 0; h < 2; ++h) {
     if (s.grip[h] > g_gripThreshold) g_grip[h] = true;
     if (s.grip[h] < g_gripThreshold - 0.15f) g_grip[h] = false;
   }
-  if (g_grip[0]) b |= XINPUT_GAMEPAD_LEFT_SHOULDER;
-  if (g_grip[1]) b |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
-  if (s.stickClick[0]) b |= XINPUT_GAMEPAD_LEFT_THUMB;
-  if (s.stickClick[1]) b |= XINPUT_GAMEPAD_RIGHT_THUMB;
-  if (s.padPress[1] || s.menu[0]) b |= XINPUT_GAMEPAD_START;
+  Set(b, g_grip[0], Source::LeftGrip);
+  Set(b, g_grip[1], Source::RightGrip);
+  Set(b, s.stickClick[0], Source::LeftStick);
+  Set(b, s.stickClick[1], Source::RightStick);
+  Set(b, s.padPress[1], Source::RightPad);
+  if (s.menu[0]) b |= XINPUT_GAMEPAD_START;
   if (s.padPress[0]) {
     const float x = s.pad[0][0], y = s.pad[0][1];
     if (std::hypot(x, y) < 0.5f) {
-      b |= XINPUT_GAMEPAD_BACK;
+      Set(b, true, Source::LeftPadCentre);
     } else if (std::fabs(x) > std::fabs(y)) {
       b |= x > 0 ? XINPUT_GAMEPAD_DPAD_RIGHT : XINPUT_GAMEPAD_DPAD_LEFT;
     } else {
@@ -151,10 +192,50 @@ DWORD WINAPI HookSetState(DWORD user, XINPUT_VIBRATION* vibration) {
 
 }  // namespace
 
-void Configure(const vrcore::Config& config, vrcore::Compositor* compositor) {
+Mapping DefaultMapping() {
+  Mapping m{};
+  const auto set = [&m](Source s, WORD button) { m.button[static_cast<int>(s)] = button; };
+  set(Source::LeftA, XINPUT_GAMEPAD_X);
+  set(Source::LeftB, XINPUT_GAMEPAD_Y);
+  set(Source::RightA, XINPUT_GAMEPAD_A);
+  set(Source::RightB, XINPUT_GAMEPAD_B);
+  set(Source::LeftGrip, XINPUT_GAMEPAD_LEFT_SHOULDER);
+  set(Source::RightGrip, XINPUT_GAMEPAD_RIGHT_SHOULDER);
+  set(Source::LeftStick, XINPUT_GAMEPAD_LEFT_THUMB);
+  set(Source::RightStick, XINPUT_GAMEPAD_RIGHT_THUMB);
+  set(Source::RightPad, XINPUT_GAMEPAD_START);
+  set(Source::LeftPadCentre, XINPUT_GAMEPAD_BACK);
+  return m;
+}
+
+void Configure(const vrcore::Config& config, vrcore::Compositor* compositor, const Mapping& mapping) {
   g_compositor = compositor;
   g_enabled = config.GetBool("Input", "VRControllers", true);
   g_gripThreshold = config.GetFloat("Input", "GripThreshold", g_gripThreshold);
+  g_mapping = mapping;
+  for (int i = 0; i < static_cast<int>(Source::Count); ++i) {
+    const std::string value = config.GetString("Input", kSourceKeys[i], "");
+    if (value.empty()) continue;
+    const ButtonName* match = nullptr;
+    for (const ButtonName& b : kButtons) {
+      if (_stricmp(b.name, value.c_str()) == 0) match = &b;
+    }
+    if (match) {
+      g_mapping.button[i] = match->button;
+    } else {
+      VR_LOG_WARN("gamepad: [Input] %s=%s is not a button (A, B, X, Y, LB, RB, LS, RS, Start, Back, Up, Down, "
+                  "Left, Right, None); keeping %s",
+                  kSourceKeys[i], value.c_str(), ButtonText(g_mapping.button[i]));
+    }
+  }
+  if (VrControllers()) {
+    std::string text;
+    for (int i = 0; i < static_cast<int>(Source::Count); ++i) {
+      if (!text.empty()) text += ", ";
+      text += std::string(kSourceKeys[i]) + "=" + ButtonText(g_mapping.button[i]);
+    }
+    VR_LOG_INFO("gamepad: VR controller buttons: %s", text.c_str());
+  }
 }
 
 bool VrControllers() { return g_enabled && g_compositor; }

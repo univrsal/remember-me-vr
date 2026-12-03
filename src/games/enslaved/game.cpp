@@ -51,9 +51,8 @@ class Enslaved final : public vrcore::Game {
     instance_ = this;
     // The config menu (F6): reads the pad and the game's keyboard/mouse input
     // while it's open (input hooks: scene_views, once the viewport exists).
-    // No VR controllers as the game's pad yet (needs Enslaved's own device
-    // registration, as in Remember Me): the pad is only read and hidden.
-    gamepad::Configure(config, nullptr);
+    // In VR the controllers are player 0's pad, laid out for Enslaved.
+    gamepad::Configure(config, vrEnabled_ ? &compositor_ : nullptr, PadMapping());
     gamepad::Install(/*early=*/true);
     // Enslaved's older UE3 has InputKey / InputAxis one vtable slot earlier
     // than Remember Me's (UGameViewportClient vtable 0x01DFAEA8: +0x10, +0x18).
@@ -165,6 +164,26 @@ class Enslaved final : public vrcore::Game {
   void OnDetach() override { VR_LOG_INFO("frames presented: %" PRIu64, frames_); }
 
  private:
+  // VR controllers as Enslaved's pad (MonkeyInput.ini: A jump, B grab /
+  // counter, X attack, Y heavy attack, LB look at Trip, RB distract, LT aim,
+  // RT block, RS click cloud, D-pad Trip commands, Back skips cutscenes).
+  // With the left thumb on the move stick, everything that goes with a
+  // direction (jump, evade) or is pressed often in a fight (attack, counter)
+  // is on the right hand: A = jump, B = attack, grip = grab / counter (a
+  // squeeze). Left hand: A = heavy attack, B = distract, grip = look at Trip.
+  // Triggers, stick clicks and trackpads as in the default layout.
+  static gamepad::Mapping PadMapping() {
+    gamepad::Mapping m = gamepad::DefaultMapping();
+    const auto set = [&m](gamepad::Source s, WORD button) { m.button[static_cast<int>(s)] = button; };
+    set(gamepad::Source::RightA, XINPUT_GAMEPAD_A);
+    set(gamepad::Source::RightB, XINPUT_GAMEPAD_X);
+    set(gamepad::Source::RightGrip, XINPUT_GAMEPAD_B);
+    set(gamepad::Source::LeftA, XINPUT_GAMEPAD_Y);
+    set(gamepad::Source::LeftB, XINPUT_GAMEPAD_RIGHT_SHOULDER);
+    set(gamepad::Source::LeftGrip, XINPUT_GAMEPAD_LEFT_SHOULDER);
+    return m;
+  }
+
   void ConfigureVr(const vrcore::Config& config) {
     vrEnabled_ = config.GetBool("VR", "Enabled", true);
     vrcore::Compositor::Settings defaults;
