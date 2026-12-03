@@ -27,6 +27,7 @@
 #include "vrcore/process.h"
 #include "vrcore/scene_tap.h"
 #include "vrcore/ue3.h"
+#include "vrcore/ue3_render_size.h"
 
 namespace {
 
@@ -62,11 +63,12 @@ class RememberMe final : public vrcore::Game {
     vr.perfLogSeconds = static_cast<unsigned>(std::max(0, config.GetInt("Debug", "PerfLogSeconds", 0)));
     // Render at the headset's resolution whatever the window size (stereo only;
     // needs the engine hooks).
-    rm::render_size::Configure(config,
-                               vrEnabled_ && vr.mode == vrcore::Compositor::Mode::Stereo &&
-                                   config.GetBool("Stereo", "EngineHooks", true),
-                               vrEnabled_);
-    vr.windowSizeHint = !rm::render_size::Requested();
+    vrcore::render_size::Configure(config,
+                                   vrEnabled_ && vr.mode == vrcore::Compositor::Mode::Stereo &&
+                                       config.GetBool("Stereo", "EngineHooks", true),
+                                   vrEnabled_);
+    rm::render_size::Configure(config);
+    vr.windowSizeHint = !vrcore::render_size::Requested();
     compositor_.Configure(vr);
     // Stereo frames from the game's scene image (internal, e.g. supersampled,
     // resolution) instead of the window-sized backbuffer.
@@ -106,10 +108,10 @@ class RememberMe final : public vrcore::Game {
   // Before the game creates its viewport (and with it the D3D9 device).
   void OnDirect3DCreated() override { rm::render_size::Install(knownBuild_); }
 
-  bool LetterboxPresent() const override { return rm::render_size::Managed(); }
+  bool LetterboxPresent() const override { return vrcore::render_size::Managed(); }
 
   void AdjustPresentParameters(D3DPRESENT_PARAMETERS& params) override {
-    rm::render_size::AdjustPresentParameters(params);
+    vrcore::render_size::AdjustPresentParameters(params);
   }
 
   void OnDeviceCreated(IDirect3DDevice9* device, const D3DPRESENT_PARAMETERS& params,
@@ -117,7 +119,7 @@ class RememberMe final : public vrcore::Game {
     VR_LOG_INFO("game device: backbuffer %ux%u, %u buffer(s), swap effect %d, %s",
                 params.BackBufferWidth, params.BackBufferHeight, params.BackBufferCount, params.SwapEffect,
                 dxvk ? "DXVK interop available" : "no DXVK interop");
-    rm::render_size::OnDevice(params.hDeviceWindow, params.BackBufferWidth, params.BackBufferHeight);
+    vrcore::render_size::OnDevice(params.hDeviceWindow, params.BackBufferWidth, params.BackBufferHeight);
     if (!dxvk) VR_LOG_WARN("VR output needs DXVK's d3d9.dll (Proton's default, or dxvk next to the exe on Windows)");
     vrcore::gamepad::Install(/*early=*/false);
     rm::startup::InstallLate();
@@ -206,7 +208,7 @@ class RememberMe final : public vrcore::Game {
       IDirect3DTexture9* scene = vrcore::scene_tap::Take();
       IDirect3DTexture9* ui = vrcore::scene_tap::TakeUi();
       compositor_.OnPresent(device, scene, ui, menu);
-      rm::render_size::OnEyeSize(compositor_.EyeWidth(), compositor_.EyeHeight());
+      vrcore::render_size::OnEyeSize(compositor_.EyeWidth(), compositor_.EyeHeight());
       if (scene) scene->Release();
       if (ui) ui->Release();
       // After the compositor copied the eyes (possibly from the backbuffer).

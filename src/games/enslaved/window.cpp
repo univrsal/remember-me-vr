@@ -1,7 +1,5 @@
 #include "window.h"
 
-#include "render_size.h"
-
 #include <atomic>
 #include <cstdint>
 #include <cwchar>
@@ -10,6 +8,7 @@
 #include "vrcore/log.h"
 #include "vrcore/memory.h"
 #include "vrcore/process.h"
+#include "vrcore/ue3_render_size.h"
 
 namespace ens::window {
 namespace {
@@ -111,7 +110,7 @@ void __fastcall HookResize(void* self, void*, uint32_t sizeX, uint32_t sizeY, ui
     sizeX = g_width;
     sizeY = g_height;
     fullscreen = 0;
-  } else if (ens::render_size::IsRenderSize(sizeX, sizeY)) {
+  } else if (vrcore::render_size::IsRenderSize(sizeX, sizeY)) {
     // The game re-applies its viewport's size, which is the VR render size:
     // the window gets the configured size instead (the render size hook
     // still gives the engine the VR size).

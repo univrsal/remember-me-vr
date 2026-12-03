@@ -17,6 +17,7 @@ add_library(vrcore OBJECT
   src/process.cpp
   src/scene_tap.cpp
   src/ue3/reflection.cpp
+  src/ue3/render_size.cpp
   src/ue3/space.cpp
   src/ue3/types.cpp
   src/vk.cpp

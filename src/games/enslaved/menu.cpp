@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "imgui.h"
-#include "render_size.h"
+#include "vrcore/ue3_render_size.h"
 #include "scene_view_hooks.h"
 #include "vrcore/menu.h"
 #include "window.h"
@@ -19,7 +19,7 @@ int g_windowSize[2] = {1280, 720};  // Rendering tab: [Window] size being edited
 
 void Save(const vrcore::Config& config) {
   scene_views::Save(config);
-  render_size::Save(config);
+  vrcore::render_size::Save(config);
   window::Save(config);
 }
 
@@ -48,15 +48,15 @@ void VrTab() {
 }
 
 void RenderingTab() {
-  ImGui::BeginDisabled(!render_size::AutoSize());
-  float renderScale = render_size::RenderScale();
+  ImGui::BeginDisabled(!vrcore::render_size::AutoSize());
+  float renderScale = vrcore::render_size::RenderScale();
   if (ImGui::SliderFloat("Render scale (next start)", &renderScale, 0.5f, 1.5f, "%.2f")) {
-    render_size::SetRenderScale(renderScale);
+    vrcore::render_size::SetRenderScale(renderScale);
   }
   Help("Resolution relative to the headset's recommended size: lower for speed, higher for sharpness.\n"
        "Takes effect at the next start (Save first).");
   ImGui::EndDisabled();
-  if (!render_size::AutoSize()) ImGui::TextDisabled("([VR] RenderSize isn't auto)");
+  if (!vrcore::render_size::AutoSize()) ImGui::TextDisabled("([VR] RenderSize isn't auto)");
   vrcore::menu::CursorSpeedSlider();
   ImGui::SeparatorText("Game window (takes effect at the next start; Save first)");
   bool windowed = window::Enabled();
@@ -68,8 +68,8 @@ void RenderingTab() {
     window::SetSize(static_cast<uint32_t>(std::max(g_windowSize[0], 0)), static_cast<uint32_t>(std::max(g_windowSize[1], 0)));
   }
   ImGui::EndDisabled();
-  bool noVSync = render_size::DisableVSync();
-  if (ImGui::Checkbox("Disable vsync in VR", &noVSync)) render_size::SetDisableVSync(noVSync);
+  bool noVSync = vrcore::render_size::DisableVSync();
+  if (ImGui::Checkbox("Disable vsync in VR", &noVSync)) vrcore::render_size::SetDisableVSync(noVSync);
   Help("The headset sets the pace; with vsync the monitor's refresh rate (e.g. 60 Hz) would cap it.");
 }
 

@@ -7,6 +7,7 @@
 #include "mouse_unlock.h"
 #include "render_size.h"
 #include "sensen_stereo.h"
+#include "vrcore/ue3_render_size.h"
 #include "vrcore/input_capture.h"
 #include "vrcore/menu.h"
 #include "vrcore/scene_tap.h"
@@ -116,8 +117,8 @@ void DisplayTab() {
   if (ImGui::Checkbox("Start windowed in VR", &windowed)) render_size::SetForceWindowed(windowed);
   Help("Overrides the game's fullscreen setting while VR runs, with a window that fits the screen:\n"
        "the VR resolution only applies to a window. The game's own config is left as it is.");
-  bool noVSync = render_size::DisableVSync();
-  if (ImGui::Checkbox("Disable vsync in VR", &noVSync)) render_size::SetDisableVSync(noVSync);
+  bool noVSync = vrcore::render_size::DisableVSync();
+  if (ImGui::Checkbox("Disable vsync in VR", &noVSync)) vrcore::render_size::SetDisableVSync(noVSync);
   Help("The headset sets the pace; with vsync the monitor's refresh rate (e.g. 60 Hz) would cap it.");
 }
 

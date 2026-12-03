@@ -21,6 +21,7 @@
 #include "vrcore/process.h"
 #include "vrcore/scene_tap.h"
 #include "vrcore/ue3.h"
+#include "vrcore/ue3_render_size.h"
 #include "menu.h"
 #include "render_size.h"
 #include "scene_view_hooks.h"
@@ -76,17 +77,17 @@ class Enslaved final : public vrcore::Game {
   // Before the engine creates its viewport (and with it the D3D9 device).
   void OnDirect3DCreated() override { ens::render_size::Install(knownBuild_); }
 
-  bool LetterboxPresent() const override { return ens::render_size::Managed(); }
+  bool LetterboxPresent() const override { return vrcore::render_size::Managed(); }
 
   void AdjustPresentParameters(D3DPRESENT_PARAMETERS& params) override {
-    ens::render_size::AdjustPresentParameters(params);
+    vrcore::render_size::AdjustPresentParameters(params);
   }
 
   void OnDeviceCreated(IDirect3DDevice9*, const D3DPRESENT_PARAMETERS& params, const vrcore::DxvkInterop* dxvk) override {
     VR_LOG_INFO("game device: backbuffer %ux%u, %s, %u buffer(s), swap effect %d, %s", params.BackBufferWidth,
                 params.BackBufferHeight, params.Windowed ? "windowed" : "fullscreen", params.BackBufferCount,
                 params.SwapEffect, dxvk ? "DXVK interop available" : "no DXVK interop");
-    ens::render_size::OnDevice(params.hDeviceWindow, params.BackBufferWidth, params.BackBufferHeight);
+    vrcore::render_size::OnDevice(params.hDeviceWindow, params.BackBufferWidth, params.BackBufferHeight);
     gamepad::Install(/*early=*/false);
     if (vrEnabled_ && !dxvk) {
       VR_LOG_WARN("VR output needs DXVK's d3d9.dll (Proton's default, or dxvk next to the exe on Windows)");
@@ -149,7 +150,7 @@ class Enslaved final : public vrcore::Game {
       // The UI goes to its panel only while the headset shows stereo frames;
       // otherwise it stays in the window (takes effect from the next frame).
       vrcore::scene_tap::EnableUiRedirect(uiPanel_ && compositor_.StereoActive());
-      ens::render_size::OnEyeSize(compositor_.EyeWidth(), compositor_.EyeHeight());
+      vrcore::render_size::OnEyeSize(compositor_.EyeWidth(), compositor_.EyeHeight());
       if (scene) scene->Release();
       if (ui) ui->Release();
     }
@@ -191,7 +192,7 @@ class Enslaved final : public vrcore::Game {
     vr.perfLogSeconds = static_cast<unsigned>(std::max(0, config.GetInt("Debug", "PerfLogSeconds", 0)));
     // Render at the headset's resolution whatever the window size (stereo only;
     // the window stays at [Window] Width x Height).
-    ens::render_size::Configure(config, vrEnabled_ && vrStereo_, vrEnabled_);
+    vrcore::render_size::Configure(config, vrEnabled_ && vrStereo_, vrEnabled_);
     vr.windowSizeHint = false;
     compositor_.Configure(vr);
     // Splits each frame's backbuffer work into scene and UI (hooks D3D9 draws:
