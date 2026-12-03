@@ -100,7 +100,7 @@ RM's `scene_view_hooks.cpp` mixes the generic stereo logic with RM-only parts (S
 - **The 3D scene renders correctly in both views** (lighting, light shafts, fog, emissive effects, post-process), at the same frame rate as mono. Family views `0 -> 2`, two view-point and two projection calls per frame, right view never null.
 - **The 2D UI is drawn once over the full backbuffer**, independent of the views: tutorial hints span both halves, the pause menu keeps its full-screen layout. Unlike Remember Me, it is *not* laid out in View[0]'s rect. For VR this is the easy case (draw the UI once into its own panel), but `vrcore::scene_tap`'s UI redirect only triggers when the UI viewport covers the left half (RM's stereo signature), so it needs another trigger for Enslaved (e.g. the module telling it which frames are stereo).
 
-## Render size (`src/games/enslaved/render_size.cpp`)
+## Render size (`src/games/enslaved/render_size.cpp`; the shared part in `src/core/src/ue3/render_size.cpp`)
 
 | What | VA | Notes |
 |---|---|---|

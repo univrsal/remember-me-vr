@@ -10,4 +10,14 @@
 
 For [hot reload](hot-reload.md), name the target after `GameInfo::modName` and implement `Game::OnUnload` (release the D3D9 resources, call `Compositor::Shutdown(device)`, undo writes to game memory).
 
+## What vrcore already does for a UE3 game
+
+Remember Me and Enslaved share these; a new UE3 module supplies only the engine-specific addresses and hooks:
+
+- **Config menu** (`vrcore/menu.h`): pass your tabs and a save callback to `menu::Configure`; call `menu::Render` before `Compositor::OnPresent` and `menu::DrawToWindow` after it. The helpers `RecenterButton`, `PanelSettings` and `CursorSpeedSlider` cover the shared settings.
+- **Input** (`vrcore/input_capture.h`, `vrcore/gamepad.h`): configure with your engine's FViewportClient InputKey/InputAxis vtable slots, call `InstallInputHooks(viewport)` from your CalcSceneView hook, and `gamepad::Install` early. With a compositor, the VR controllers act as the game's XInput pad. If the game only accepts pads its DirectInput enumeration found, register one through `gamepad::SetPollCallback` (Remember Me's `pad_registration.cpp`).
+- **Render size** (`vrcore/ue3_render_size.h`): give `render_size::Install` the UWindowsViewport mouse function addresses and callbacks that check and install your viewport resize hook; that hook calls `render_size::ViewportSize`.
+- **Stereo views** (`vrcore/ue3_stereo.h`): `StereoSettings` for world scale, orientation and the side-by-side test, and `ApplyEyeView` in your GetPlayerViewPoint hook. The CalcSceneView hook itself stays per game: it builds the two views (see both games' `scene_view_hooks.cpp`).
+- **Boilerplate**: `Compositor::Settings::FromConfig`, `ue3::DumpToModDirectory`, `KeyEdge`.
+
 `Game::OnDeviceCreated` is the first safe point to hook game code. On SteamStub-protected executables, `.text` is still encrypted while `DllMain` runs.

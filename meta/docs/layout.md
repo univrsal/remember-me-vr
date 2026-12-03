@@ -16,11 +16,20 @@ src/
       hook.h                  MinHook wrapper (inline + COM vtable-slot hooks)
       process.h               host exe info (base, PE timestamp, VA/RVA helpers)
       dxvk_interop.h          DXVK D3D9<->Vulkan interop interfaces
+      compositor.h xr*.h      OpenXR session, stereo/UI/menu panels, controllers
+      scene_tap.h             splits each frame's draws into scene and UI
+      menu.h                  in-game config menu (Dear ImGui); games add their tabs
+      input_capture.h         takes keyboard/mouse/pad from a UE3 game while the mod uses them
+      gamepad.h               XInput hook: read/hide the pad, VR controllers as the game's pad
+      key_edge.h              polled hotkeys
+      ue3.h                   UE3 reflection (GNames/GObjects, types, dumps)
+      ue3_space.h ue3_stereo.h  OpenXR <-> UE3 conversions; stereo view settings and eye view point
+      ue3_render_size.h       UE3 render size independent of the window (games add their resize hook)
     src/                    DllMain, D3D9 hooks (Direct3DCreate9 -> CreateDevice -> Present/Reset),
                             OpenXR (xr/), UE3 reflection and space conversions (ue3/)
     proxy/<dll>/            proxy DLL implementations (forwarding exports + .def)
     loader/                 hot-reload loader: the proxy DLL of development builds (see hot-reload.md)
-  games/enslaved/         Enslaved module (early: windowed start, UE3 dumps; no VR yet)
+  games/enslaved/         Enslaved module (windowed start, VR stereo, config menu)
   games/rememberme/       Remember Me module
     game.cpp                vrcore::Game implementation
     RememberMeVR.ini        default config
