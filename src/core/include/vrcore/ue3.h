@@ -83,4 +83,8 @@ class Reflection {
   Layout layout_;
 };
 
+// Writes DumpObjects to <ModName>_objects.txt and, if the types are mapped,
+// DumpTypes to <ModName>_types.txt next to the DLL; logs both with `why`.
+void DumpToModDirectory(const Reflection& reflection, const char* why);
+
 }  // namespace vrcore::ue3

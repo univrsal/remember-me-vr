@@ -8,6 +8,7 @@
 
 #include <d3d9.h>
 
+#include "vrcore/config.h"
 #include "vrcore/vk.h"
 #include "vrcore/xr.h"
 #include "vrcore/xr_input.h"
@@ -50,6 +51,11 @@ class Compositor {
     bool windowSizeHint = true;   // log a window size for 1:1 pixels (off when the game's render size is set directly)
     const char* appName = "vrcore";
     unsigned perfLogSeconds = 0;  // log frame timings every N seconds (0 = off)
+
+    // `defaults` with what the INI sets: [VR] Mode ("stereo" / "screen"),
+    // ScreenDistance, ScreenWidth, RecenterKey, UiDistance, UiWidth, UiHeight,
+    // MenuDistance, MenuWidth, and [Debug] PerfLogSeconds.
+    static Settings FromConfig(const Config& config, const Settings& defaults);
   };
 
   Compositor() = default;

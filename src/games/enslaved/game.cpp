@@ -16,6 +16,7 @@
 #include "vrcore/gamepad.h"
 #include "vrcore/hot_reload.h"
 #include "vrcore/input_capture.h"
+#include "vrcore/key_edge.h"
 #include "vrcore/log.h"
 #include "vrcore/menu.h"
 #include "vrcore/process.h"
@@ -96,21 +97,15 @@ class Enslaved final : public vrcore::Game {
     if (ue3Discover_ && !reflection_.Valid() && reflection_.Discover()) {
       reflection_.DiscoverTypes();
       // Not again on every hot reload: the dump takes a moment on the render thread.
-      if (ue3DumpOnStart_ && vrcore::hot_reload::Generation() <= 1) DumpObjects("start");
+      if (ue3DumpOnStart_ && vrcore::hot_reload::Generation() <= 1) {
+        vrcore::ue3::DumpToModDirectory(reflection_, "start");
+      }
     }
   }
 
   void OnPresent(IDirect3DDevice9* device) override {
-    if (ue3DumpKey_) {
-      const bool down = (GetAsyncKeyState(ue3DumpKey_) & 0x8000) != 0;
-      if (down && !dumpKeyDown_ && reflection_.Valid()) DumpObjects("hotkey");
-      dumpKeyDown_ = down;
-    }
-    if (const int key = ens::scene_views::ToggleKey()) {
-      const bool down = (GetAsyncKeyState(key) & 0x8000) != 0;
-      if (down && !toggleKeyDown_) ens::scene_views::ToggleSideBySide();
-      toggleKeyDown_ = down;
-    }
+    if (dumpKey_.Pressed(ue3DumpKey_) && reflection_.Valid()) vrcore::ue3::DumpToModDirectory(reflection_, "hotkey");
+    if (toggleKey_.Pressed(ens::scene_views::ToggleKey())) ens::scene_views::ToggleSideBySide();
     // Development: a file EnslavedVR.trace next to the DLL traces the next
     // frame like the trace key (and is deleted), checked about once a second.
     if (frames_ % 60 == 0) {
@@ -121,17 +116,13 @@ class Enslaved final : public vrcore::Game {
         vrcore::scene_tap::TraceFrames(1);
       }
     }
-    if (traceKey_) {
-      const bool down = (GetAsyncKeyState(traceKey_) & 0x8000) != 0;
-      if (down && !traceKeyDown_) {
-        if (vrcore::scene_tap::Enabled()) {
-          VR_LOG_INFO("tracing the next frame's draws (scene tap)");
-          vrcore::scene_tap::TraceFrames(1);
-        } else {
-          VR_LOG_WARN("frame trace needs the scene tap ([VR] Enabled=1, StereoSource=scene)");
-        }
+    if (traceKeyEdge_.Pressed(traceKey_)) {
+      if (vrcore::scene_tap::Enabled()) {
+        VR_LOG_INFO("tracing the next frame's draws (scene tap)");
+        vrcore::scene_tap::TraceFrames(1);
+      } else {
+        VR_LOG_WARN("frame trace needs the scene tap ([VR] Enabled=1, StereoSource=scene)");
       }
-      traceKeyDown_ = down;
     }
     // Config menu: rendered before the compositor, which shows it on its own
     // panel, and drawn into the window afterwards.
@@ -176,20 +167,14 @@ class Enslaved final : public vrcore::Game {
  private:
   void ConfigureVr(const vrcore::Config& config) {
     vrEnabled_ = config.GetBool("VR", "Enabled", true);
-    vrcore::Compositor::Settings vr;
-    vr.mode = config.GetString("VR", "Mode", "stereo") == "screen" ? vrcore::Compositor::Mode::Screen
-                                                                   : vrcore::Compositor::Mode::Stereo;
-    vrStereo_ = vr.mode == vrcore::Compositor::Mode::Stereo;
-    vr.screenDistance = config.GetFloat("VR", "ScreenDistance", vr.screenDistance);
-    vr.screenWidth = config.GetFloat("VR", "ScreenWidth", vr.screenWidth);
-    vr.recenterKey = config.GetInt("VR", "RecenterKey", vr.recenterKey);
+    vrcore::Compositor::Settings defaults;
     // Enslaved's HUD text has a fixed pixel size: a close, fairly large panel
     // keeps it readable at the headset's render resolution.
-    vr.uiDistance = config.GetFloat("VR", "UiDistance", 0.56f);
-    vr.uiWidth = config.GetFloat("VR", "UiWidth", 1.53f);
-    vr.uiHeight = config.GetFloat("VR", "UiHeight", vr.uiHeight);
-    vr.appName = "Enslaved VR";
-    vr.perfLogSeconds = static_cast<unsigned>(std::max(0, config.GetInt("Debug", "PerfLogSeconds", 0)));
+    defaults.uiDistance = 0.56f;
+    defaults.uiWidth = 1.53f;
+    defaults.appName = "Enslaved VR";
+    vrcore::Compositor::Settings vr = vrcore::Compositor::Settings::FromConfig(config, defaults);
+    vrStereo_ = vr.mode == vrcore::Compositor::Mode::Stereo;
     // Render at the headset's resolution whatever the window size (stereo only;
     // the window stays at [Window] Width x Height).
     vrcore::render_size::Configure(config, vrEnabled_ && vrStereo_, vrEnabled_);
@@ -216,24 +201,13 @@ class Enslaved final : public vrcore::Game {
                 vr.recenterKey);
   }
 
-  void DumpObjects(const char* why) {
-    const std::wstring path = vrcore::ModDirectory() + L"EnslavedVR_objects.txt";
-    const int count = reflection_.DumpObjects(path.c_str());
-    VR_LOG_INFO("ue3: dumped %d objects (%s) to %s", count, why, vrcore::Narrow(path).c_str());
-    if (reflection_.TypesValid()) {
-      const std::wstring typesPath = vrcore::ModDirectory() + L"EnslavedVR_types.txt";
-      const int structs = reflection_.DumpTypes(typesPath.c_str());
-      VR_LOG_INFO("ue3: dumped %d classes/structs (%s) to %s", structs, why, vrcore::Narrow(typesPath).c_str());
-    }
-  }
-
   bool ue3Discover_ = true;
   bool ue3DumpOnStart_ = true;
   int ue3DumpKey_ = 0;
-  bool dumpKeyDown_ = false;
-  bool toggleKeyDown_ = false;
+  vrcore::KeyEdge dumpKey_;
+  vrcore::KeyEdge toggleKey_;
   int traceKey_ = 0;
-  bool traceKeyDown_ = false;
+  vrcore::KeyEdge traceKeyEdge_;
   vrcore::ue3::Reflection reflection_;
   // FName text for the menu's input capture ("" until reflection is mapped).
   static inline Enslaved* instance_ = nullptr;

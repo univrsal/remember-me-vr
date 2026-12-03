@@ -63,6 +63,23 @@ VkImageMemoryBarrier Barrier(VkImage image, VkImageLayout from, VkImageLayout to
 
 }  // namespace
 
+Compositor::Settings Compositor::Settings::FromConfig(const Config& config, const Settings& defaults) {
+  Settings s = defaults;
+  s.mode = config.GetString("VR", "Mode", defaults.mode == Mode::Screen ? "screen" : "stereo") == "screen"
+               ? Mode::Screen
+               : Mode::Stereo;
+  s.screenDistance = config.GetFloat("VR", "ScreenDistance", s.screenDistance);
+  s.screenWidth = config.GetFloat("VR", "ScreenWidth", s.screenWidth);
+  s.recenterKey = config.GetInt("VR", "RecenterKey", s.recenterKey);
+  s.uiDistance = config.GetFloat("VR", "UiDistance", s.uiDistance);
+  s.uiWidth = config.GetFloat("VR", "UiWidth", s.uiWidth);
+  s.uiHeight = config.GetFloat("VR", "UiHeight", s.uiHeight);
+  s.menuDistance = config.GetFloat("VR", "MenuDistance", s.menuDistance);
+  s.menuWidth = config.GetFloat("VR", "MenuWidth", s.menuWidth);
+  s.perfLogSeconds = static_cast<unsigned>(std::max(0, config.GetInt("Debug", "PerfLogSeconds", 0)));
+  return s;
+}
+
 bool Compositor::BeginStereoFrame(StereoFrame& out) {
   if (!stereoReady_.load()) return false;
   const int64_t last = lastDisplayTime_.load();

@@ -21,6 +21,7 @@
 #include "vrcore/game.h"
 #include "vrcore/gamepad.h"
 #include "vrcore/input_capture.h"
+#include "vrcore/key_edge.h"
 #include "vrcore/log.h"
 #include "vrcore/menu.h"
 #include "vrcore/memory.h"
@@ -48,19 +49,9 @@ class RememberMe final : public vrcore::Game {
     rm::startup::Configure(config);
     presentLogInterval_ = config.GetInt("Debug", "PresentLogInterval", 0);
     vrEnabled_ = config.GetBool("VR", "Enabled", true);
-    vrcore::Compositor::Settings vr;
-    vr.mode = config.GetString("VR", "Mode", "stereo") == "screen" ? vrcore::Compositor::Mode::Screen
-                                                                   : vrcore::Compositor::Mode::Stereo;
-    vr.screenDistance = config.GetFloat("VR", "ScreenDistance", vr.screenDistance);
-    vr.screenWidth = config.GetFloat("VR", "ScreenWidth", vr.screenWidth);
-    vr.recenterKey = config.GetInt("VR", "RecenterKey", vr.recenterKey);
-    vr.uiDistance = config.GetFloat("VR", "UiDistance", vr.uiDistance);
-    vr.uiWidth = config.GetFloat("VR", "UiWidth", vr.uiWidth);
-    vr.uiHeight = config.GetFloat("VR", "UiHeight", vr.uiHeight);
-    vr.menuDistance = config.GetFloat("VR", "MenuDistance", vr.menuDistance);
-    vr.menuWidth = config.GetFloat("VR", "MenuWidth", vr.menuWidth);
-    vr.appName = "Remember Me VR";
-    vr.perfLogSeconds = static_cast<unsigned>(std::max(0, config.GetInt("Debug", "PerfLogSeconds", 0)));
+    vrcore::Compositor::Settings defaults;
+    defaults.appName = "Remember Me VR";
+    vrcore::Compositor::Settings vr = vrcore::Compositor::Settings::FromConfig(config, defaults);
     // Render at the headset's resolution whatever the window size (stereo only;
     // needs the engine hooks).
     vrcore::render_size::Configure(config,
@@ -171,7 +162,7 @@ class RememberMe final : public vrcore::Game {
           rm::mouse_unlock::AddMenuFlag(offset, mask);
         }
       }
-      if (ue3DumpOnStart_) DumpObjects("start");
+      if (ue3DumpOnStart_) vrcore::ue3::DumpToModDirectory(reflection_, "start");
     }
   }
 
@@ -182,18 +173,10 @@ class RememberMe final : public vrcore::Game {
   }
 
   void OnPresent(IDirect3DDevice9* device) override {
-    if (ue3DumpKey_) {
-      const bool down = (GetAsyncKeyState(ue3DumpKey_) & 0x8000) != 0;
-      if (down && !dumpKeyDown_ && reflection_.Valid()) DumpObjects("hotkey");
-      dumpKeyDown_ = down;
-    }
-    if (engineHooksInstalled_ && sceneViews_.ToggleKey()) {
-      const bool down = (GetAsyncKeyState(sceneViews_.ToggleKey()) & 0x8000) != 0;
-      if (down && !sbsKeyDown_) {
-        sceneViews_.ToggleSideBySide();
-        rm::renderer_hooks::Rearm();
-      }
-      sbsKeyDown_ = down;
+    if (dumpKey_.Pressed(ue3DumpKey_) && reflection_.Valid()) vrcore::ue3::DumpToModDirectory(reflection_, "hotkey");
+    if (engineHooksInstalled_ && sbsKey_.Pressed(sceneViews_.ToggleKey())) {
+      sceneViews_.ToggleSideBySide();
+      rm::renderer_hooks::Rearm();
     }
     if (engineHooksInstalled_) UpdateMotionBlur();
     rm::renderer_hooks::ViewRect left{}, right{};
@@ -269,22 +252,11 @@ class RememberMe final : public vrcore::Game {
     if (value != 0) *reinterpret_cast<volatile uint32_t*>(address) = 0;
   }
 
-  void DumpObjects(const char* why) {
-    const std::wstring path = vrcore::ModDirectory() + L"RememberMeVR_objects.txt";
-    const int count = reflection_.DumpObjects(path.c_str());
-    VR_LOG_INFO("ue3: dumped %d objects (%s) to %s", count, why, vrcore::Narrow(path).c_str());
-    if (reflection_.TypesValid()) {
-      const std::wstring typesPath = vrcore::ModDirectory() + L"RememberMeVR_types.txt";
-      const int structs = reflection_.DumpTypes(typesPath.c_str());
-      VR_LOG_INFO("ue3: dumped %d classes/structs (%s) to %s", structs, why, vrcore::Narrow(typesPath).c_str());
-    }
-  }
-
   bool knownBuild_ = false;
   bool ue3Discover_ = true;
   bool ue3DumpOnStart_ = true;
   int ue3DumpKey_ = 0;
-  bool dumpKeyDown_ = false;
+  vrcore::KeyEdge dumpKey_;
   vrcore::ue3::Reflection reflection_;
   static inline RememberMe* instance_ = nullptr;
   // FName text for the free camera's input hooks ("" until reflection is mapped).
@@ -297,7 +269,7 @@ class RememberMe final : public vrcore::Game {
   bool motionBlurForced_ = false;
   uint32_t motionBlurOriginal_ = 1;
   bool engineHooksInstalled_ = false;
-  bool sbsKeyDown_ = false;
+  vrcore::KeyEdge sbsKey_;
   rm::SceneViewHooks sceneViews_;
   rm::device_state::Options deviceState_;
   bool vrEnabled_ = true;

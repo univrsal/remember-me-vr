@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "vrcore/game.h"
 #include "vrcore/log.h"
 #include "vrcore/memory.h"
 #include "vrcore/process.h"
@@ -274,6 +275,18 @@ int Reflection::DumpObjects(const wchar_t* path) const {
   }
   std::fclose(file);
   return written;
+}
+
+void DumpToModDirectory(const Reflection& reflection, const char* why) {
+  const std::wstring base = ModDirectory() + GetGame().Info().modName;
+  const std::wstring path = base + L"_objects.txt";
+  const int count = reflection.DumpObjects(path.c_str());
+  VR_LOG_INFO("ue3: dumped %d objects (%s) to %s", count, why, Narrow(path).c_str());
+  if (reflection.TypesValid()) {
+    const std::wstring typesPath = base + L"_types.txt";
+    const int structs = reflection.DumpTypes(typesPath.c_str());
+    VR_LOG_INFO("ue3: dumped %d classes/structs (%s) to %s", structs, why, Narrow(typesPath).c_str());
+  }
 }
 
 }  // namespace vrcore::ue3
