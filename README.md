@@ -7,9 +7,11 @@ VR mods for Unreal Engine 3 games, built on a shared core (`vrcore`): a DirectIn
 | Game | Status |
 |---|---|
 | [Remember Me](src/games/rememberme/README.md) | Playable |
-| [Enslaved: Odyssey to the West](src/games/enslaved/README.md) | Playable, early |
+| [Enslaved: Odyssey to the West](src/games/enslaved/README.md) | Playable |
 
-Each game's README covers its features, hotkeys and installation.
+Each game's README covers its features, hotkeys and installation. All games have
+only been tested in small portions of the game so it's possible that there are
+bugs that only appear in later parts.
 
 ## Development
 
