@@ -7,14 +7,15 @@
 #include <cinttypes>
 #include <cstdint>
 
-#include "vrcore/input_capture.h"
 #include "vrcore/compositor.h"
 #include "vrcore/hook.h"
+#include "vrcore/input_capture.h"
 #include "vrcore/log.h"
 #include "vrcore/math.h"
 #include "vrcore/memory.h"
 #include "vrcore/process.h"
 #include "vrcore/ue3_space.h"
+#include "vrcore/ue3_stereo.h"
 
 namespace ens::scene_views {
 namespace {
@@ -81,8 +82,9 @@ AllocateViewStateFn g_allocateViewState = nullptr;
 bool g_enabled = true;  // [Stereo] EngineHooks
 bool g_log = true;      // [Debug] LogSceneViews
 bool g_installed = false;
-int g_toggleKey = 0x79;  // F10
-int g_logFirst = 6;      // full log of the first calls...
+// World scale and camera orientation (VR), the side-by-side test (any thread).
+vrcore::ue3::StereoSettings g_settings;
+int g_logFirst = 6;     // full log of the first calls...
 int g_logPerCaller = 3;  // ...and of each new caller's first calls
 DWORD g_summaryMs = 10000;
 
@@ -104,11 +106,9 @@ int g_changeLogs = 200;     // cap on state-change logs
 
 // Side-by-side test (flat screen): the per-frame view becomes two views in the
 // same family, left and right halves of the viewport, with the camera shifted
-// along its (level) right axis per eye. The toggle is written from the
-// render thread; everything else is game thread.
-std::atomic<bool> g_sideBySide{false};
+// along its (level) right axis per eye. The toggle (g_settings) is written
+// from the render thread; everything else is game thread.
 bool g_lastSideBySide = false;
-std::atomic<float> g_eyeSeparation{6.4f};  // Unreal units
 void* g_rightViewState = nullptr;  // allocated once like the engine's own, never freed
 bool g_shareViewState = false;     // AllocateViewState not found: the right eye shares the left's
 uint64_t g_stereoFrames = 0;
@@ -119,17 +119,13 @@ struct StereoCall {
   bool haveViewPoint = false;
   FVector loc{};
   FRotator rot{};
-  float eyeOffset = 0.0f;  // side-by-side test: along the view's level right axis (uu)
-  bool vr = false;         // VR: eye pose and projection from OpenXR
-  XrPosef pose{};
+  vrcore::ue3::EyeView eye;  // VR: eye pose (and projection from `fov`); else the test offset
   XrFovf fov{};
 };
 StereoCall g_stereo;
 
 // VR: eye poses and FOVs from the compositor (game thread).
 vrcore::Compositor* g_compositor = nullptr;
-std::atomic<float> g_unitsPerMeter{50.0f};
-std::atomic<vrcore::ue3::BaseOrientation> g_base{vrcore::ue3::BaseOrientation::YawOnly};
 bool g_lastVr = false;
 uint64_t g_vrFrames = 0;
 
@@ -202,18 +198,11 @@ void __fastcall HookGetPlayerViewPoint(void* controller, void*, FVector* loc, FR
       *loc = g_stereo.loc;
       *rot = g_stereo.rot;
     }
-    if (g_stereo.vr) {
-      vrcore::ue3::Vec eyeLoc;
-      vrcore::ue3::Rot eyeRot;
-      vrcore::ue3::EyeViewPoint({loc->x, loc->y, loc->z}, {rot->pitch, rot->yaw, rot->roll}, g_base.load(), g_stereo.pose,
-                                g_unitsPerMeter.load(std::memory_order_relaxed), eyeLoc, eyeRot);
-      *loc = {eyeLoc.x, eyeLoc.y, eyeLoc.z};
-      *rot = {eyeRot.pitch, eyeRot.yaw, eyeRot.roll};
-    } else if (g_stereo.eyeOffset != 0.0f) {
-      const vrcore::ue3::Basis axes = vrcore::ue3::RotatorBasis(0.0f, rot->yaw * vrcore::math::kUnitsToRad, 0.0f);
-      loc->x += axes.r.x * g_stereo.eyeOffset;
-      loc->y += axes.r.y * g_stereo.eyeOffset;
-    }
+    vrcore::ue3::Vec eyeLoc{loc->x, loc->y, loc->z};
+    vrcore::ue3::Rot eyeRot{rot->pitch, rot->yaw, rot->roll};
+    vrcore::ue3::ApplyEyeView(g_stereo.eye, g_settings, eyeLoc, eyeRot);
+    *loc = {eyeLoc.x, eyeLoc.y, eyeLoc.z};
+    *rot = {eyeRot.pitch, eyeRot.yaw, eyeRot.roll};
   }
   if (g_depth > 0 && g_logThis && loc && rot) {
     ++g_viewPointCalls;
@@ -225,7 +214,7 @@ void __fastcall HookGetPlayerViewPoint(void* controller, void*, FVector* loc, FR
 float* __fastcall HookPerspectiveMatrix(float* out, void*, float halfFov, float width, float height, float minZ) {
   float* result = g_origPerspectiveMatrix(out, halfFov, width, height, minZ);
   // Same element layout as Remember Me's: x/y terms replaced, depth kept.
-  if (g_stereo.active && g_stereo.vr && result) vrcore::ue3::ApplyAsymmetricFov(result, g_stereo.fov);
+  if (g_stereo.active && g_stereo.eye.vr && result) vrcore::ue3::ApplyAsymmetricFov(result, g_stereo.fov);
   if (g_depth > 0 && g_logThis && result) {
     ++g_projectionCalls;
     VR_LOG_INFO("scene views:   FPerspectiveMatrix(halfFov %.4f rad = %.2f deg, width %.3f, height %.3f, minZ %.2f) "
@@ -257,22 +246,22 @@ void* StereoPair(void* localPlayer, void* family, FVector* loc, FRotator* rot, v
 
   g_stereo = {};
   g_stereo.active = true;
-  g_stereo.vr = frame != nullptr;
+  g_stereo.eye.vr = frame != nullptr;
   Field<FVector2D>(localPlayer, kLocalPlayerSize).x = half;
   if (frame) {
-    g_stereo.pose = frame->pose[0];
+    g_stereo.eye.pose = frame->pose[0];
     g_stereo.fov = frame->fov[0];
   } else {
-    g_stereo.eyeOffset = -0.5f * g_eyeSeparation.load();
+    g_stereo.eye.testOffset = -0.5f * g_settings.EyeSeparation();
   }
   void* left = g_origCalcSceneView(localPlayer, family, loc, rot, viewport, drawer);
   Field<FVector2D>(localPlayer, kLocalPlayerOrigin).x = origin.x + half;
   Field<void*>(localPlayer, kLocalPlayerViewState) = RightViewState(viewState);
   if (frame) {
-    g_stereo.pose = frame->pose[1];
+    g_stereo.eye.pose = frame->pose[1];
     g_stereo.fov = frame->fov[1];
   } else {
-    g_stereo.eyeOffset = 0.5f * g_eyeSeparation.load();
+    g_stereo.eye.testOffset = 0.5f * g_settings.EyeSeparation();
   }
   *rightView = g_origCalcSceneView(localPlayer, family, loc, rot, viewport, drawer);
 
@@ -306,7 +295,7 @@ void* __fastcall HookCalcSceneView(void* localPlayer, void*, void* family, FVect
   // VR whenever the headset session runs; otherwise the flat test if it's on.
   vrcore::StereoFrame frame;
   const bool vr = mainCall && g_compositor && g_compositor->BeginStereoFrame(frame);
-  const bool sideBySide = mainCall && !vr && g_sideBySide.load(std::memory_order_relaxed);
+  const bool sideBySide = mainCall && !vr && g_settings.SideBySide();
   bool toggled = false;
   if (mainCall && vr != g_lastVr) {
     g_lastVr = vr;
@@ -315,7 +304,7 @@ void* __fastcall HookCalcSceneView(void* localPlayer, void*, void* family, FVect
     if (vr) {
       VR_LOG_INFO("scene views: VR stereo ON (%.0f uu/m, camera orientation %s); eye L pos %.3f,%.3f,%.3f m, "
                   "R pos %.3f,%.3f,%.3f m; FOV (left,right,up,down deg) L %.1f,%.1f,%.1f,%.1f R %.1f,%.1f,%.1f,%.1f",
-                  g_unitsPerMeter.load(), g_base.load() == vrcore::ue3::BaseOrientation::Full ? "full" : "yaw only",
+                  g_settings.WorldScale(), g_settings.FullOrientation() ? "full" : "yaw only",
                   frame.pose[0].position.x, frame.pose[0].position.y, frame.pose[0].position.z,
                   frame.pose[1].position.x, frame.pose[1].position.y, frame.pose[1].position.z,
                   frame.fov[0].angleLeft * kDeg, frame.fov[0].angleRight * kDeg, frame.fov[0].angleUp * kDeg,
@@ -329,7 +318,7 @@ void* __fastcall HookCalcSceneView(void* localPlayer, void*, void* family, FVect
     g_lastSideBySide = sideBySide;
     toggled = true;
     VR_LOG_INFO("scene views: side-by-side test %s (eye separation %.1f uu, right view state %s)",
-                sideBySide ? "ON" : "off", g_eyeSeparation.load(), g_shareViewState ? "shared" : "own");
+                sideBySide ? "ON" : "off", g_settings.EyeSeparation(), g_shareViewState ? "shared" : "own");
   }
 
   // Nested calls (shouldn't happen) are counted but not logged in full.
@@ -442,16 +431,9 @@ bool Hook(const char* name, uint32_t va, Detour detour, Fn* original) {
 
 void Configure(const vrcore::Config& config, vrcore::Compositor* compositor) {
   g_compositor = compositor;
-  const float scale = config.GetFloat("VR", "WorldScale", g_unitsPerMeter);
-  if (scale >= 10.0f && scale <= 1000.0f) g_unitsPerMeter = scale;
-  g_base = config.GetString("VR", "CameraOrientation", "yaw") == "full" ? vrcore::ue3::BaseOrientation::Full
-                                                                       : vrcore::ue3::BaseOrientation::YawOnly;
+  g_settings.Configure(config);
   g_enabled = config.GetBool("Stereo", "EngineHooks", true);
   g_log = config.GetBool("Debug", "LogSceneViews", true);
-  g_sideBySide = config.GetBool("Stereo", "TestSideBySide", false);
-  g_toggleKey = config.GetInt("Stereo", "ToggleKey", 0x79);
-  const float separation = config.GetFloat("Stereo", "EyeSeparation", 6.4f);
-  if (separation >= 0.0f && separation <= 1000.0f) g_eyeSeparation = separation;
   const int seconds = config.GetInt("Debug", "SceneViewSummarySeconds", 10);
   g_summaryMs = seconds > 0 ? static_cast<DWORD>(seconds) * 1000 : 0;
 }
@@ -487,36 +469,23 @@ void Install(bool knownBuild) {
   g_installed = ok;
   VR_LOG_INFO("scene views: hooks %s; VR stereo %s (%.0f uu/m, camera orientation %s); logging %s; side-by-side "
               "test %s (toggle key 0x%02x, eye separation %.1f uu)",
-              ok ? "installed" : "FAILED", g_compositor ? "on" : "off", g_unitsPerMeter.load(),
-              g_base.load() == vrcore::ue3::BaseOrientation::Full ? "full" : "yaw only", g_log ? "on" : "off",
-              g_sideBySide.load() ? "on" : "off", g_toggleKey, g_eyeSeparation.load());
+              ok ? "installed" : "FAILED", g_compositor ? "on" : "off", g_settings.WorldScale(),
+              g_settings.FullOrientation() ? "full" : "yaw only", g_log ? "on" : "off",
+              g_settings.SideBySide() ? "on" : "off", g_settings.ToggleKey(), g_settings.EyeSeparation());
 }
 
 void ToggleSideBySide() {
-  if (g_installed) g_sideBySide = !g_sideBySide.load();
+  if (g_installed) g_settings.ToggleSideBySide();
 }
 
-int ToggleKey() { return g_installed ? g_toggleKey : 0; }
+int ToggleKey() { return g_installed ? g_settings.ToggleKey() : 0; }
 
 bool Installed() { return g_installed; }
-float WorldScale() { return g_unitsPerMeter; }
-void SetWorldScale(float unitsPerMeter) { g_unitsPerMeter = std::clamp(unitsPerMeter, 10.0f, 1000.0f); }
-bool FullOrientation() { return g_base.load() == vrcore::ue3::BaseOrientation::Full; }
-void SetFullOrientation(bool full) {
-  g_base = full ? vrcore::ue3::BaseOrientation::Full : vrcore::ue3::BaseOrientation::YawOnly;
-}
-bool SideBySide() { return g_sideBySide; }
-void SetSideBySide(bool on) {
-  if (g_installed) g_sideBySide = on;
-}
-float EyeSeparation() { return g_eyeSeparation; }
-void SetEyeSeparation(float uu) { g_eyeSeparation = std::clamp(uu, 0.0f, 1000.0f); }
+vrcore::ue3::StereoSettings& Settings() { return g_settings; }
 
 void Save(const vrcore::Config& config) {
-  config.SetFloat("VR", "WorldScale", g_unitsPerMeter);
-  config.Set("VR", "CameraOrientation", FullOrientation() ? "full" : "yaw");
-  config.SetBool("Stereo", "TestSideBySide", g_sideBySide);
-  config.SetFloat("Stereo", "EyeSeparation", g_eyeSeparation);
+  g_settings.Save(config);
+  g_settings.SaveTest(config);
 }
 
 }  // namespace ens::scene_views

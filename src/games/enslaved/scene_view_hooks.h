@@ -2,6 +2,7 @@
 
 #include "vrcore/compositor.h"
 #include "vrcore/config.h"
+#include "vrcore/ue3_stereo.h"
 
 namespace ens::scene_views {
 
@@ -41,17 +42,11 @@ void ToggleSideBySide();
 // The toggle key's virtual-key code, 0 if the hooks aren't installed.
 int ToggleKey();
 
-// Live settings for the config menu (any thread).
 bool Installed();
-float WorldScale();  // Unreal units per metre
-void SetWorldScale(float unitsPerMeter);
-bool FullOrientation();  // [VR] CameraOrientation=full
-void SetFullOrientation(bool full);
-bool SideBySide();
-void SetSideBySide(bool on);
-float EyeSeparation();  // side-by-side test, Unreal units
-void SetEyeSeparation(float uu);
-// Writes the settings above to the INI.
+// Live settings for the config menu (any thread): world scale, camera
+// orientation, the side-by-side test.
+vrcore::ue3::StereoSettings& Settings();
+// Writes them to the INI (the side-by-side test's too).
 void Save(const vrcore::Config& config);
 
 }  // namespace ens::scene_views

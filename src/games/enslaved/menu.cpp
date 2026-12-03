@@ -32,16 +32,16 @@ void VrTab() {
   ImGui::BeginDisabled(!scene_views::Installed());
   // Shown as how big the world looks (1 = 50 Unreal units per metre of head
   // movement); stored as units per metre, which works the other way round.
-  float size = kWorldSizeReference / scene_views::WorldScale();
+  float size = kWorldSizeReference / scene_views::Settings().WorldScale();
   // Beyond ~5x the eyes are so close (in game units) that the image only gets flatter, not bigger.
   if (ImGui::SliderFloat("World size", &size, 0.05f, 5.0f, "%.2fx", ImGuiSliderFlags_Logarithmic)) {
-    scene_views::SetWorldScale(kWorldSizeReference / size);
+    scene_views::Settings().SetWorldScale(kWorldSizeReference / size);
   }
   Help("How big the world looks around you: larger = the world is bigger (you feel smaller).\n"
        "1.00 = 50 Unreal units per metre of head movement ([VR] WorldScale).");
-  int orientation = scene_views::FullOrientation() ? 1 : 0;
+  int orientation = scene_views::Settings().FullOrientation() ? 1 : 0;
   if (ImGui::Combo("Camera orientation", &orientation, "Yaw only (level horizon)\0Full (follow game pitch/roll)\0")) {
-    scene_views::SetFullOrientation(orientation == 1);
+    scene_views::Settings().SetFullOrientation(orientation == 1);
   }
   ImGui::EndDisabled();
   vrcore::menu::PanelSettings();
@@ -75,13 +75,13 @@ void RenderingTab() {
 
 void StereoTestTab() {
   ImGui::BeginDisabled(!scene_views::Installed());
-  bool sbs = scene_views::SideBySide();
-  if (ImGui::Checkbox("Flat side-by-side test", &sbs)) scene_views::SetSideBySide(sbs);
+  bool sbs = scene_views::Settings().SideBySide();
+  if (ImGui::Checkbox("Flat side-by-side test", &sbs)) scene_views::Settings().SetSideBySide(sbs);
   Help("Without a headset: both eyes side by side in the window, the camera shifted per eye (F10).\n"
        "With a headset session the game renders VR instead.");
-  float separation = scene_views::EyeSeparation();
+  float separation = scene_views::Settings().EyeSeparation();
   if (ImGui::SliderFloat("Eye separation (uu)", &separation, 0.0f, 50.0f, "%.1f")) {
-    scene_views::SetEyeSeparation(separation);
+    scene_views::Settings().SetEyeSeparation(separation);
   }
   ImGui::EndDisabled();
 }

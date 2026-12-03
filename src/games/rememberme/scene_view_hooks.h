@@ -51,10 +51,7 @@ class SceneViewHooks {
   bool SideBySide() const;
   // Writes the settings above to the INI.
   void Save(const vrcore::Config& config) const;
-  int ToggleKey() const { return toggleKey_; }
-
- private:
-  int toggleKey_ = 0x79;
+  int ToggleKey() const;  // [Stereo] ToggleKey (F10)
 };
 
 }  // namespace rm
