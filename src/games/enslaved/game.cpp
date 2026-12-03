@@ -2,7 +2,8 @@
 // Steam app 245280.
 //
 // First step: run the game windowed at a set size (window.h) and map UE3's reflection
-// (object/type dumps for finding the engine's camera and view setup). No VR yet.
+// (object/type dumps for finding the engine's camera and view setup), and log the
+// view setup (scene_view_probe.h). No VR yet.
 
 #include <cinttypes>
 #include <string>
@@ -13,6 +14,7 @@
 #include "vrcore/log.h"
 #include "vrcore/process.h"
 #include "vrcore/ue3.h"
+#include "scene_view_probe.h"
 #include "window.h"
 
 namespace {
@@ -29,6 +31,9 @@ class Enslaved final : public vrcore::Game {
     // Before engine init creates the viewport (no SteamStub: the code is final already).
     ens::window::Configure(config);
     ens::window::Install(knownBuild);
+    // Logging only: confirms CalcSceneView & co. before stereo is built on them.
+    ens::scene_view_probe::Configure(config);
+    ens::scene_view_probe::Install(knownBuild);
     // DllMain: before the exe's CRT reads its command line.
     if (config.GetBool("Game", "SkipIntroMovies", true)) vrcore::command_line::Append(L"-nostartupmovies");
 

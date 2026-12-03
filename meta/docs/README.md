@@ -35,3 +35,4 @@
 | [07-frame-capture.md](07-frame-capture.md) | RenderDoc analysis of an in-game frame |
 | [08-engine-map.md](08-engine-map.md) | Engine addresses, object/property layouts, `CalcSceneView` and the stereo hook plan |
 | [09-stereo-artifacts.md](09-stereo-artifacts.md) | Per-eye rendering artifacts: findings, capture workflow, where to resume |
+| [enslaved-engine-map.md](enslaved-engine-map.md) | Enslaved: `CalcSceneView`, view point, projection and view-state addresses, and how they map to Remember Me's stereo hooks |
