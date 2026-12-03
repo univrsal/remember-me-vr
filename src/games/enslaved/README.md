@@ -8,7 +8,9 @@ VR mod for Enslaved: Odyssey to the West Premium Edition (Ninja Theory, 2013), S
 - HUD, hints, subtitles and menus on their own floating panel; HUD elements in the screen corners are pulled into view
 - Title cards and other 2D-only screens on a flat panel
 - Runs in a window (the game itself is fullscreen-only), with the mouse locked to it for mouse look
-- Config UI for most settings (panels, world size, render scale, HUD pull-in)
+- VR controllers as the game's gamepad, with a button layout for Enslaved (remappable in the INI); a real gamepad still works alongside
+- Free camera (Camera tab of the config menu): fly the view around with mouse and keyboard, a gamepad or the VR controllers
+- Config UI for most settings (panels, world size, render scale, HUD pull-in, free camera); in VR it's operated with a laser from either controller
 - Skips the intro movies
 
 ### Hotkeys
@@ -23,6 +25,23 @@ VR mod for Enslaved: Odyssey to the West Premium Edition (Ninja Theory, 2013), S
 
 Keys and all other options are in `EnslavedVR.ini`, which documents each of them.
 
+### VR controller layout (Index)
+
+| Controller | Game action (gamepad button) |
+|---|---|
+| Right A | Jump/climb (A) |
+| Right B | Attack (X) |
+| Right grip | Grab/counter (B) |
+| Left A | Heavy attack (Y) |
+| Left B | Distract (RB) |
+| Left grip | Look at Trip (LB) |
+| Left / right trigger | Aim (LT) / block (RT) |
+| Sticks (+ click) | Move/camera (LS; RS = cloud) |
+| Right trackpad press | Pause (Start) |
+| Left trackpad press | Centre: Back (skip cutscene); edges: D-pad (Trip commands) |
+
+Every button can be remapped in `EnslavedVR.ini` (`[Input]`).
+
 ## Install
 
 1. Extract the release zip into the game's install folder (the one with `Binaries/`, `Engine/` and `MonkeyGame/`). It puts `dinput8.dll` and `EnslavedVR.ini` in `Binaries/Win32`.
@@ -33,13 +52,6 @@ Keys and all other options are in `EnslavedVR.ini`, which documents each of them
 
 - The render scale only applies at the next start.
 - HUD text has a fixed pixel size; the HUD panel is placed close (`UiDistance`, `UiWidth`) to keep it readable.
-- No VR controller input yet: play with a gamepad or mouse and keyboard.
-
-## To do
-
-- VR controllers as the game's gamepad (as in Remember Me).
-- Free camera option in the config menu (as in Remember Me).
-- Move the code shared with Remember Me (config menu shell, input capture) into `vrcore`.
 
 ## Development
 

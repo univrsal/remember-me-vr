@@ -3,8 +3,8 @@ Enslaved VR mod
 
 VR mod for Enslaved: Odyssey to the West Premium Edition (Steam). Early,
 but playable: stereo rendering and head tracking, the HUD and menus on a
-floating panel, a config menu (F6). No VR controller input yet: use a
-gamepad or mouse and keyboard.
+floating panel, VR controllers as the game's gamepad, a free camera and a
+config menu (F6). A gamepad or mouse and keyboard work as well.
 
 Install
 -------
