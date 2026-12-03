@@ -70,8 +70,12 @@ class Compositor {
   // over the stereo scene. `menuTexture` (optional, premultiplied alpha) is an
   // overlay menu on its own panel, placed in front of the head when it first
   // appears and kept there while it's passed every frame (stereo and screen).
+  // `stereoAllowed` false: this frame has no stereo scene (e.g. a 2D-only
+  // title card), whatever was rendered with BeginStereoFrame: its stereo frame
+  // is dropped and the backbuffer goes on the flat screen.
   void OnPresent(IDirect3DDevice9* device, IDirect3DTexture9* sceneTexture = nullptr,
-                 IDirect3DTexture9* uiTexture = nullptr, IDirect3DTexture9* menuTexture = nullptr);
+                 IDirect3DTexture9* uiTexture = nullptr, IDirect3DTexture9* menuTexture = nullptr,
+                 bool stereoAllowed = true);
   // Recenters on the next frame (any thread).
   void RequestRecenter() { recenterRequested_ = true; }
   // Presenting thread: the menu panel's pose (LOCAL space, +Z toward the
@@ -143,7 +147,8 @@ class Compositor {
   XrPosef menuPose_{};
   XrExtent2Df menuSize_{};
   std::atomic<bool> recenterRequested_{false};
-  int sceneSourceLogged_ = -1;  // last logged stereo source (0 backbuffer, n = scene at n x)
+  int sceneSourceLogged_ = -1;
+  bool stereoAllowedLogged_ = true;  // last logged stereo source (0 backbuffer, n = scene at n x)
 
   // Frame timings on the presenting thread (Settings::perfLogSeconds).
   enum PerfSlot { kPerfFrame, kPerfWaitFrame, kPerfGpuWait, kPerfCopy, kPerfEndFrame, kPerfCompositor, kPerfSlots };

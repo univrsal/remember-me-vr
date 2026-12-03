@@ -1,5 +1,8 @@
 #include "vrcore/scene_tap.h"
 
+#include <cstdint>
+#include <cstdio>
+
 #include "vrcore/hook.h"
 #include "vrcore/log.h"
 
@@ -38,6 +41,8 @@ DrawIndexedPrimitiveUP_t g_origDrawIndexedPrimitiveUP = nullptr;
 // All state is touched only by the thread issuing D3D9 calls (UE3: render thread).
 bool g_enabled = false;
 bool g_uiEnabled = false;
+UiLayout g_uiLayout = UiLayout::LeftView;
+bool g_sceneDrawn = false;  // FullFrame: a scene draw went into the backbuffer this frame
 
 IDirect3DSurface9* g_backbuffer = nullptr;  // identity only, refreshed per frame
 D3DSURFACE_DESC g_backbufferDesc{};
@@ -58,6 +63,103 @@ IDirect3DSurface9* g_uiSurface = nullptr;
 UINT g_uiWidth = 0, g_uiHeight = 0;
 bool g_uiRedirected = false;   // RT0 currently swapped to g_uiSurface
 bool g_uiDrawnThisFrame = false;
+
+// Diagnostic (TraceFrames): the next frames' render-target switches and every
+// draw into the backbuffer, logged; offscreen draws are counted per target.
+int g_traceFrames = 0;        // frames still to trace (render thread)
+bool g_traceActive = false;   // tracing the current frame
+int g_traceLines = 0;
+uint32_t g_traceDraw = 0;     // draws this frame
+uint32_t g_traceTargetDraws = 0;  // draws into the current target
+IDirect3DSurface9* g_traceTarget = nullptr;  // identity only
+
+const char* FormatName(D3DFORMAT f) {
+  switch (f) {
+    case D3DFMT_A8R8G8B8: return "A8R8G8B8";
+    case D3DFMT_X8R8G8B8: return "X8R8G8B8";
+    case D3DFMT_A16B16G16R16F: return "A16B16G16R16F";
+    case D3DFMT_A32B32G32R32F: return "A32B32G32R32F";
+    case D3DFMT_R32F: return "R32F";
+    case D3DFMT_G16R16F: return "G16R16F";
+    case D3DFMT_R16F: return "R16F";
+    case D3DFMT_A2R10G10B10: return "A2R10G10B10";
+    case D3DFMT_A2B10G10R10: return "A2B10G10R10";
+    case D3DFMT_A8: return "A8";
+    case D3DFMT_L8: return "L8";
+    case D3DFMT_DXT1: return "DXT1";
+    case D3DFMT_DXT5: return "DXT5";
+    default: break;
+  }
+  static thread_local char buf[16];
+  if (static_cast<DWORD>(f) > 0xFFFF) {
+    const DWORD c = static_cast<DWORD>(f);
+    snprintf(buf, sizeof(buf), "%c%c%c%c", static_cast<char>(c), static_cast<char>(c >> 8),
+             static_cast<char>(c >> 16), static_cast<char>(c >> 24));
+  } else {
+    snprintf(buf, sizeof(buf), "fmt%u", static_cast<unsigned>(f));
+  }
+  return buf;
+}
+
+bool TraceLine() {
+  if (!g_traceActive) return false;
+  if (++g_traceLines == 600) VR_LOG_INFO("scene tap trace: line limit reached for this frame");
+  return g_traceLines < 600;
+}
+
+void TraceTargetEnd() {
+  if (g_traceTarget && !g_targetIsBackbuffer && g_traceTargetDraws && TraceLine()) {
+    VR_LOG_INFO("scene tap trace:   ...%u draw(s) into it", g_traceTargetDraws);
+  }
+  g_traceTargetDraws = 0;
+}
+
+void TraceSetRenderTarget(IDirect3DSurface9* surface) {
+  TraceTargetEnd();
+  g_traceTarget = surface;
+  if (!TraceLine()) return;
+  D3DSURFACE_DESC d{};
+  if (surface) surface->GetDesc(&d);
+  VR_LOG_INFO("scene tap trace: RT0 = %p %ux%u %s%s (draw #%u)", static_cast<void*>(surface), d.Width, d.Height,
+              FormatName(d.Format), surface && surface == g_backbuffer ? " [BACKBUFFER]" : "", g_traceDraw);
+}
+
+void TraceDraw(IDirect3DDevice9* device, const char* kind, UINT count) {
+  ++g_traceDraw;
+  ++g_traceTargetDraws;
+  if (!g_traceActive || !(g_targetIsBackbuffer || g_uiRedirected) || !TraceLine()) return;
+  D3DVIEWPORT9 vp{};
+  device->GetViewport(&vp);
+  char tex[96] = "none";
+  IDirect3DBaseTexture9* base = nullptr;
+  if (SUCCEEDED(device->GetTexture(0, &base)) && base) {
+    if (base->GetType() == D3DRTYPE_TEXTURE) {
+      D3DSURFACE_DESC d{};
+      static_cast<IDirect3DTexture9*>(base)->GetLevelDesc(0, &d);
+      snprintf(tex, sizeof(tex), "%p %ux%u %s%s", static_cast<void*>(base), d.Width, d.Height, FormatName(d.Format),
+               (d.Usage & D3DUSAGE_RENDERTARGET) ? " RT" : "");
+    } else {
+      snprintf(tex, sizeof(tex), "%p (type %d)", static_cast<void*>(base), static_cast<int>(base->GetType()));
+    }
+    base->Release();
+  }
+  DWORD blend = 0, src = 0, dst = 0, z = 0, colorWrite = 0;
+  device->GetRenderState(D3DRS_ALPHABLENDENABLE, &blend);
+  device->GetRenderState(D3DRS_SRCBLEND, &src);
+  device->GetRenderState(D3DRS_DESTBLEND, &dst);
+  device->GetRenderState(D3DRS_ZENABLE, &z);
+  device->GetRenderState(D3DRS_COLORWRITEENABLE, &colorWrite);
+  IDirect3DVertexShader9* vs = nullptr;
+  IDirect3DPixelShader9* ps = nullptr;
+  device->GetVertexShader(&vs);
+  device->GetPixelShader(&ps);
+  VR_LOG_INFO("scene tap trace:   draw #%u %s x%u%s: viewport %lu,%lu %lux%lu; tex0 %s; blend %s %lu/%lu; z %lu; "
+              "write 0x%lx; vs %p ps %p",
+              g_traceDraw, kind, count, g_uiRedirected ? " [UI redirected]" : "", vp.X, vp.Y, vp.Width, vp.Height,
+              tex, blend ? "on" : "off", src, dst, z, colorWrite, static_cast<void*>(vs), static_cast<void*>(ps));
+  if (vs) vs->Release();
+  if (ps) ps->Release();
+}
 
 template <typename Fn>
 Fn VFn(IDirect3DDevice9* device, size_t slot) {
@@ -82,6 +184,14 @@ IDirect3DBaseTexture9* TextureAtStage0(IDirect3DDevice9* device) {
   IDirect3DBaseTexture9* base = nullptr;
   if (FAILED(VFn<GetTexture_t>(device, kGetTexture)(device, 0, &base))) return nullptr;
   return base;  // AddRef'd
+}
+
+// True if `base` is a texture the game renders into (FullFrame: the scene).
+bool IsRenderTargetTexture(IDirect3DBaseTexture9* base) {
+  if (!base || base->GetType() != D3DRTYPE_TEXTURE) return false;
+  D3DSURFACE_DESC d{};
+  return SUCCEEDED(static_cast<IDirect3DTexture9*>(base)->GetLevelDesc(0, &d)) &&
+         (d.Usage & D3DUSAGE_RENDERTARGET) != 0;
 }
 
 void RecordScene(IDirect3DDevice9* device) {
@@ -125,12 +235,18 @@ bool RedirectUi(IDirect3DDevice9* device) {
   using Clear_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD);
   D3DVIEWPORT9 vp{};
   if (FAILED(VFn<GetViewport_t>(device, kGetViewport)(device, &vp))) return false;
-  // Only stereo frames: UI laid out in the left view's rect (left half).
-  const UINT half = g_backbufferDesc.Width / 2;
-  if (vp.X != 0 || vp.Y != 0 || vp.Width == 0 || vp.Width > half + 1 || vp.Height > g_backbufferDesc.Height) {
-    return false;
+  UINT width = g_backbufferDesc.Width;
+  if (g_uiLayout == UiLayout::LeftView) {
+    // Only stereo frames: UI laid out in the left view's rect (left half).
+    const UINT half = g_backbufferDesc.Width / 2;
+    if (vp.X != 0 || vp.Y != 0 || vp.Width == 0 || vp.Width > half + 1 || vp.Height > g_backbufferDesc.Height) {
+      return false;
+    }
+    width = vp.Width;
+  } else if (!g_sceneDrawn) {
+    return false;  // FullFrame: no scene this frame (2D only): leave it alone
   }
-  if (!EnsureUiTarget(device, vp.Width, g_backbufferDesc.Height)) return false;
+  if (!EnsureUiTarget(device, width, g_backbufferDesc.Height)) return false;
   g_origSetRenderTarget(device, 0, g_uiSurface);  // resets the viewport to the full UI target
   VFn<SetViewport_t>(device, kSetViewport)(device, &vp);
   if (!g_uiDrawnThisFrame) {
@@ -151,14 +267,18 @@ struct DrawScope {
 
   explicit DrawScope(IDirect3DDevice9* d) : device(d) {
     if (!g_enabled) return;
-    if (g_watchNextDraw) {
+    if (g_watchNextDraw && g_uiLayout == UiLayout::LeftView) {
       RecordScene(device);
       return;
     }
-    if (!g_uiEnabled || !(g_targetIsBackbuffer || g_uiRedirected) || !g_sceneIdentity) return;
+    if (!(g_targetIsBackbuffer || g_uiRedirected)) return;
+    if (g_uiLayout == UiLayout::LeftView && (!g_uiEnabled || !g_sceneIdentity)) return;
     IDirect3DBaseTexture9* stage0 = TextureAtStage0(device);
-    const bool sceneCopy = stage0 && stage0 == g_sceneIdentity;
+    const bool sceneCopy = g_uiLayout == UiLayout::LeftView ? stage0 && stage0 == g_sceneIdentity
+                                                            : IsRenderTargetTexture(stage0);
     if (stage0) stage0->Release();
+    if (sceneCopy && g_uiLayout == UiLayout::FullFrame) g_sceneDrawn = true;
+    if (!g_uiEnabled) return;
     if (sceneCopy) {
       if (g_uiRedirected) {  // unexpected order; put the backbuffer back
         g_origSetRenderTarget(device, 0, g_backbuffer);
@@ -198,6 +318,7 @@ struct DrawScope {
 HRESULT STDMETHODCALLTYPE HookSetRenderTarget(IDirect3DDevice9* self, DWORD index, IDirect3DSurface9* surface) {
   if (g_enabled && index == 0 && !t_bypass) {
     RefreshBackbuffer(self);
+    if (g_traceActive) TraceSetRenderTarget(surface);
     g_targetIsBackbuffer = surface && surface == g_backbuffer;
     g_uiRedirected = false;  // the game binds its own target now
     g_watchNextDraw = g_targetIsBackbuffer && !g_recorded;
@@ -243,6 +364,10 @@ void MirrorUi(IDirect3DDevice9* device, DrawScope& scope, const DrawCall& call) 
 template <typename Draw>
 HRESULT Dispatch(IDirect3DDevice9* device, const DrawCall& call, Draw&& draw) {
   if (t_bypass) return draw();
+  if (g_traceActive) {
+    static const char* const kKinds[] = {"DP", "DIP", "DPUP", "DIPUP"};
+    TraceDraw(device, kKinds[static_cast<int>(call.kind)], call.count);
+  }
   DrawScope scope(device);
   if (g_observer && Notify(device, scope, call)) return D3D_OK;
   const HRESULT hr = draw();
@@ -323,6 +448,9 @@ HRESULT DrawPrimitiveUPDirect(IDirect3DDevice9* device, D3DPRIMITIVETYPE type, U
   return g_origDrawPrimitiveUP(device, type, count, vertices, stride);
 }
 void EnableUiRedirect(bool enable) { g_uiEnabled = enable; }
+void TraceFrames(int frames) { g_traceFrames = frames; }
+void SetUiLayout(UiLayout layout) { g_uiLayout = layout; }
+bool SceneDrawnThisFrame() { return g_sceneDrawn; }
 void EnableUiMirror(bool enable) { g_uiMirror = enable; }
 bool UiMirrorEnabled() { return g_uiMirror; }
 bool Enabled() { return g_enabled; }
@@ -353,7 +481,9 @@ void InstallHooks(IDirect3DDevice9* device) {
                       &g_origDrawPrimitiveUP);
   hook::InstallVTable("IDirect3DDevice9::DrawIndexedPrimitiveUP", device, kDrawIndexedPrimitiveUP,
                       &HookDrawIndexedPrimitiveUP, &g_origDrawIndexedPrimitiveUP);
-  VR_LOG_INFO("scene tap enabled%s", g_uiEnabled ? " (with UI redirect)" : "");
+  VR_LOG_INFO("scene tap enabled%s", !g_uiEnabled                         ? ""
+                                     : g_uiLayout == UiLayout::LeftView ? " (with UI redirect, UI in the left view)"
+                                                                        : " (with UI redirect, full-frame UI)");
 }
 
 void BeforePresent(IDirect3DDevice9* device) {
@@ -365,6 +495,20 @@ void BeforePresent(IDirect3DDevice9* device) {
 }
 
 void EndFrame() {
+  if (g_traceActive) {
+    TraceTargetEnd();
+    VR_LOG_INFO("scene tap trace: end of frame (%u draws; scene image %s)", g_traceDraw,
+                g_sceneIdentity ? "recorded" : "not recorded");
+  }
+  g_traceActive = g_traceFrames > 0;
+  if (g_traceActive) {
+    --g_traceFrames;
+    g_traceLines = 0;
+    g_traceDraw = 0;
+    g_traceTargetDraws = 0;
+    g_traceTarget = nullptr;
+    VR_LOG_INFO("scene tap trace: start of frame");
+  }
   if (g_scene) {
     g_scene->Release();
     g_scene = nullptr;
@@ -374,6 +518,7 @@ void EndFrame() {
   g_watchNextDraw = false;
   g_uiRedirected = false;
   g_uiDrawnThisFrame = false;
+  g_sceneDrawn = false;
   g_backbufferKnown = false;  // the backbuffer surface may change after Reset
 }
 

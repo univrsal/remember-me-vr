@@ -1,19 +1,22 @@
 // Enslaved: Odyssey to the West Premium Edition (Ninja Theory, PC 2013; UE3).
 // Steam app 245280.
 //
-// First step: run the game windowed at a set size (window.h) and map UE3's reflection
-// (object/type dumps for finding the engine's camera and view setup), and log the
-// view setup, and render it as a flat side-by-side pair (scene_view_hooks.h).
-// No VR yet.
+// Runs the game windowed at a set size (window.h), maps UE3's reflection
+// (object/type dumps), and renders the game's view as a stereo pair: in VR with
+// the headset's eye poses and FOVs, submitted through vrcore's OpenXR
+// compositor, or as a flat side-by-side test (scene_view_hooks.h).
 
+#include <algorithm>
 #include <cinttypes>
 #include <string>
 
 #include "vrcore/command_line.h"
+#include "vrcore/compositor.h"
 #include "vrcore/game.h"
 #include "vrcore/hot_reload.h"
 #include "vrcore/log.h"
 #include "vrcore/process.h"
+#include "vrcore/scene_tap.h"
 #include "vrcore/ue3.h"
 #include "scene_view_hooks.h"
 #include "window.h"
@@ -32,8 +35,9 @@ class Enslaved final : public vrcore::Game {
     // Before engine init creates the viewport (no SteamStub: the code is final already).
     ens::window::Configure(config);
     ens::window::Install(knownBuild);
-    // View setup: logging and the flat side-by-side stereo test.
-    ens::scene_views::Configure(config);
+    ConfigureVr(config);
+    // View setup: VR stereo, the flat side-by-side test, logging.
+    ens::scene_views::Configure(config, vrEnabled_ && vrStereo_ ? &compositor_ : nullptr);
     ens::scene_views::Install(knownBuild);
     // DllMain: before the exe's CRT reads its command line.
     if (config.GetBool("Game", "SkipIntroMovies", true)) vrcore::command_line::Append(L"-nostartupmovies");
@@ -41,12 +45,16 @@ class Enslaved final : public vrcore::Game {
     ue3Discover_ = config.GetBool("UE3", "Discover", true);
     ue3DumpOnStart_ = config.GetBool("UE3", "DumpObjectsOnStart", true);
     ue3DumpKey_ = config.GetInt("UE3", "DumpObjectsKey", 0x78);  // F9
+    traceKey_ = config.GetInt("Debug", "TraceFrameKey", 0x76);     // F7
   }
 
   void OnDeviceCreated(IDirect3DDevice9*, const D3DPRESENT_PARAMETERS& params, const vrcore::DxvkInterop* dxvk) override {
     VR_LOG_INFO("game device: backbuffer %ux%u, %s, %u buffer(s), swap effect %d, %s", params.BackBufferWidth,
                 params.BackBufferHeight, params.Windowed ? "windowed" : "fullscreen", params.BackBufferCount,
                 params.SwapEffect, dxvk ? "DXVK interop available" : "no DXVK interop");
+    if (vrEnabled_ && !dxvk) {
+      VR_LOG_WARN("VR output needs DXVK's d3d9.dll (Proton's default, or dxvk next to the exe on Windows)");
+    }
     // The engine is initialised by now (its device comes from the viewport).
     if (ue3Discover_ && !reflection_.Valid() && reflection_.Discover()) {
       reflection_.DiscoverTypes();
@@ -55,7 +63,7 @@ class Enslaved final : public vrcore::Game {
     }
   }
 
-  void OnPresent(IDirect3DDevice9*) override {
+  void OnPresent(IDirect3DDevice9* device) override {
     if (ue3DumpKey_) {
       const bool down = (GetAsyncKeyState(ue3DumpKey_) & 0x8000) != 0;
       if (down && !dumpKeyDown_ && reflection_.Valid()) DumpObjects("hotkey");
@@ -66,13 +74,75 @@ class Enslaved final : public vrcore::Game {
       if (down && !toggleKeyDown_) ens::scene_views::ToggleSideBySide();
       toggleKeyDown_ = down;
     }
+    if (traceKey_) {
+      const bool down = (GetAsyncKeyState(traceKey_) & 0x8000) != 0;
+      if (down && !traceKeyDown_) {
+        if (vrcore::scene_tap::Enabled()) {
+          VR_LOG_INFO("tracing the next frame's draws (scene tap)");
+          vrcore::scene_tap::TraceFrames(1);
+        } else {
+          VR_LOG_WARN("frame trace needs the scene tap ([VR] Enabled=1, StereoSource=scene)");
+        }
+      }
+      traceKeyDown_ = down;
+    }
+    if (vrEnabled_) {
+      // Blocks in xrWaitFrame while the session runs: paces the game to the headset.
+      // Full-frame UI layout: no scene texture (the backbuffer holds the scene
+      // without UI); frames without a 3D scene (title cards, 2D screens) go
+      // on the flat screen.
+      IDirect3DTexture9* scene = vrcore::scene_tap::Take();
+      IDirect3DTexture9* ui = vrcore::scene_tap::TakeUi();
+      const bool stereoAllowed = !vrcore::scene_tap::Enabled() || vrcore::scene_tap::SceneDrawnThisFrame();
+      compositor_.OnPresent(device, scene, ui, nullptr, stereoAllowed);
+      if (scene) scene->Release();
+      if (ui) ui->Release();
+    }
     ++frames_;
   }
 
-  void OnUnload(IDirect3DDevice9*) override { VR_LOG_INFO("frames presented: %" PRIu64, frames_); }
+  void OnBeforeReset(IDirect3DDevice9*) override { compositor_.OnDeviceChanged(); }
+
+  void OnUnload(IDirect3DDevice9* device) override {
+    // Hot reload: the next generation starts its own OpenXR session.
+    if (device) compositor_.Shutdown(device);
+    VR_LOG_INFO("frames presented: %" PRIu64, frames_);
+  }
   void OnDetach() override { VR_LOG_INFO("frames presented: %" PRIu64, frames_); }
 
  private:
+  void ConfigureVr(const vrcore::Config& config) {
+    vrEnabled_ = config.GetBool("VR", "Enabled", true);
+    vrcore::Compositor::Settings vr;
+    vr.mode = config.GetString("VR", "Mode", "stereo") == "screen" ? vrcore::Compositor::Mode::Screen
+                                                                   : vrcore::Compositor::Mode::Stereo;
+    vrStereo_ = vr.mode == vrcore::Compositor::Mode::Stereo;
+    vr.screenDistance = config.GetFloat("VR", "ScreenDistance", vr.screenDistance);
+    vr.screenWidth = config.GetFloat("VR", "ScreenWidth", vr.screenWidth);
+    vr.recenterKey = config.GetInt("VR", "RecenterKey", vr.recenterKey);
+    vr.uiDistance = config.GetFloat("VR", "UiDistance", vr.uiDistance);
+    vr.uiWidth = config.GetFloat("VR", "UiWidth", vr.uiWidth);
+    vr.uiHeight = config.GetFloat("VR", "UiHeight", vr.uiHeight);
+    vr.appName = "Enslaved VR";
+    vr.perfLogSeconds = static_cast<unsigned>(std::max(0, config.GetInt("Debug", "PerfLogSeconds", 0)));
+    compositor_.Configure(vr);
+    // Splits each frame's backbuffer work into scene and UI (hooks D3D9 draws:
+    // before the device exists). Enslaved's scene reaches the backbuffer as
+    // one post-process draw per view, sampling the HDR scene colour; the UI
+    // (HUD, subtitles, menus: UE3 Canvas) follows over the full frame. With
+    // the UI panel, stereo frames' UI goes to its own texture, shown on a
+    // floating panel; the backbuffer keeps the scene only. Not drawn into the
+    // window as well: the eyes are copied from the backbuffer at Present.
+    const bool sceneTap = vrEnabled_ && config.GetString("VR", "StereoSource", "scene") == "scene";
+    vrcore::scene_tap::Enable(sceneTap);
+    vrcore::scene_tap::SetUiLayout(vrcore::scene_tap::UiLayout::FullFrame);
+    vrcore::scene_tap::EnableUiRedirect(sceneTap && config.GetBool("VR", "UiPanel", true));
+    vrcore::scene_tap::EnableUiMirror(false);
+    VR_LOG_INFO("VR %s: mode %s, screen fallback %.1f m wide at %.1f m, recenter key 0x%02x",
+                vrEnabled_ ? "on" : "off", vrStereo_ ? "stereo" : "screen", vr.screenWidth, vr.screenDistance,
+                vr.recenterKey);
+  }
+
   void DumpObjects(const char* why) {
     const std::wstring path = vrcore::ModDirectory() + L"EnslavedVR_objects.txt";
     const int count = reflection_.DumpObjects(path.c_str());
@@ -89,7 +159,12 @@ class Enslaved final : public vrcore::Game {
   int ue3DumpKey_ = 0;
   bool dumpKeyDown_ = false;
   bool toggleKeyDown_ = false;
+  int traceKey_ = 0;
+  bool traceKeyDown_ = false;
   vrcore::ue3::Reflection reflection_;
+  bool vrEnabled_ = true;
+  bool vrStereo_ = true;
+  vrcore::Compositor compositor_;
   uint64_t frames_ = 0;
 };
 

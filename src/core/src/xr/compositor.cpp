@@ -102,7 +102,7 @@ bool Compositor::MenuPanel(XrPosef& pose, XrExtent2Df& size) const {
 }
 
 void Compositor::OnPresent(IDirect3DDevice9* device, IDirect3DTexture9* sceneTexture, IDirect3DTexture9* uiTexture,
-                           IDirect3DTexture9* menuTexture) {
+                           IDirect3DTexture9* menuTexture, bool stereoAllowed) {
   if (device != device_) {
     if (device_) {
       // The old device (and DXVK's VkDevice) may already be gone: abandon its
@@ -194,7 +194,11 @@ void Compositor::OnPresent(IDirect3DDevice9* device, IDirect3DTexture9* sceneTex
   if (!menuTexture) menuAnchored_ = false;
 
   StereoFrame stereo;
-  const bool haveStereo = PopStereoFrame(stereo);
+  const bool haveStereo = PopStereoFrame(stereo) && stereoAllowed;
+  if (stereoAllowed != stereoAllowedLogged_) {
+    stereoAllowedLogged_ = stereoAllowed;
+    VR_LOG_INFO("compositor: %s", stereoAllowed ? "stereo frames again" : "frame without a stereo scene: flat screen");
+  }
 
   XrCompositionLayerQuad quad{XR_TYPE_COMPOSITION_LAYER_QUAD};
   XrCompositionLayerQuad uiQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
