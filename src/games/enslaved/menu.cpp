@@ -10,8 +10,8 @@
 
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
-#include "input_capture.h"
-#include "pad.h"
+#include "vrcore/input_capture.h"
+#include "vrcore/gamepad.h"
 #include "render_size.h"
 #include "scene_view_hooks.h"
 #include "window.h"
@@ -175,11 +175,11 @@ void KeyEdge(ImGuiIO& io, int slot, bool down, ImGuiKey key) {
 }
 
 void FeedInput(ImGuiIO& io) {
-  const float dx = input_capture::TakeMouseX(), dy = input_capture::TakeMouseY();
+  const float dx = vrcore::input_capture::TakeMouseX(), dy = vrcore::input_capture::TakeMouseY();
   g_cursor.x = std::clamp(g_cursor.x + dx * g_cursorSpeed, 0.0f, static_cast<float>(kWidth - 1));
   g_cursor.y = std::clamp(g_cursor.y - dy * g_cursorSpeed, 0.0f, static_cast<float>(kHeight - 1));  // MouseY: up = +
-  bool click = input_capture::MouseButton(0);
-  float wheel = input_capture::TakeWheel();
+  bool click = vrcore::input_capture::MouseButton(0);
+  float wheel = vrcore::input_capture::TakeWheel();
 
   // VR laser.
   g_laserOnPanel = false;
@@ -205,11 +205,11 @@ void FeedInput(ImGuiIO& io) {
   }
   io.AddMousePosEvent(g_cursor.x, g_cursor.y);
   io.AddMouseButtonEvent(0, click);
-  io.AddMouseButtonEvent(1, input_capture::MouseButton(1));
+  io.AddMouseButtonEvent(1, vrcore::input_capture::MouseButton(1));
   if (wheel != 0.0f) io.AddMouseWheelEvent(0.0f, wheel);
 
   // Keyboard navigation.
-  const bool focused = input_capture::GameWindowFocused();
+  const bool focused = vrcore::input_capture::GameWindowFocused();
   const auto key = [&](int vk) { return focused && (GetAsyncKeyState(vk) & 0x8000) != 0; };
   KeyEdge(io, 0, key(VK_UP), ImGuiKey_UpArrow);
   KeyEdge(io, 1, key(VK_DOWN), ImGuiKey_DownArrow);
@@ -218,12 +218,12 @@ void FeedInput(ImGuiIO& io) {
   KeyEdge(io, 4, key(VK_RETURN), ImGuiKey_Enter);
   KeyEdge(io, 5, key(VK_SPACE), ImGuiKey_Space);
   KeyEdge(io, 6, key(VK_TAB), ImGuiKey_Tab);
-  if (key(VK_ESCAPE) && !g_keysDown[7]) input_capture::SetMenuOpen(false);
+  if (key(VK_ESCAPE) && !g_keysDown[7]) vrcore::input_capture::SetMenuOpen(false);
   g_keysDown[7] = key(VK_ESCAPE);
 
   // Gamepad navigation.
   XINPUT_GAMEPAD pad{};
-  const bool havePad = pad::ReadPad(pad);
+  const bool havePad = vrcore::gamepad::ReadPad(pad);
   const struct {
     WORD button;
     ImGuiKey key;
@@ -244,7 +244,7 @@ void FeedInput(ImGuiIO& io) {
   }
   // Start closes the menu.
   const bool start = havePad && (pad.wButtons & XINPUT_GAMEPAD_START) != 0;
-  if (start && !g_padButtonsDown[15]) input_capture::SetMenuOpen(false);
+  if (start && !g_padButtonsDown[15]) vrcore::input_capture::SetMenuOpen(false);
   g_padButtonsDown[15] = start;
   if (!g_laserOnPanel) {
     // Left stick navigates (not while the laser points at the panel: the sticks scroll then).
@@ -404,7 +404,7 @@ void Build() {
   ImGui::Separator();
   if (ImGui::Button("Save")) Save();
   ImGui::SameLine();
-  if (ImGui::Button("Close")) input_capture::SetMenuOpen(false);
+  if (ImGui::Button("Close")) vrcore::input_capture::SetMenuOpen(false);
   ImGui::SameLine();
   if (GetTickCount64() < g_statusUntilMs) {
     ImGui::TextUnformatted(g_status);
@@ -452,7 +452,7 @@ void Configure(const vrcore::Config& config, const Targets& targets) {
 
 IDirect3DTexture9* Render(IDirect3DDevice9* device) {
   g_renderedThisFrame = false;
-  const bool open = input_capture::MenuOpen();
+  const bool open = vrcore::input_capture::MenuOpen();
   if (open && !g_wasOpen) g_cursor = ImVec2(kWidth * 0.5f, kHeight * 0.5f);
   g_wasOpen = open;
   if (!open) return nullptr;

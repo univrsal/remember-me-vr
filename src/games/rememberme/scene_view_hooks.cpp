@@ -11,7 +11,7 @@
 #include "engine.h"
 #include "free_cam.h"
 #include "hide_actors.h"
-#include "input_capture.h"
+#include "vrcore/input_capture.h"
 #include "mouse_unlock.h"
 #include "sensen_stereo.h"
 #include "vrcore/hook.h"
@@ -336,7 +336,7 @@ void* CalcSceneView(void* self, void* family, FVector* loc, FRotator* rot, void*
   // Once per rendered frame: free camera toggle and movement.
   if (!matricesOnly) {
     g.vrFrame = vr;
-    input_capture::InstallInputHooks(viewport);
+    vrcore::input_capture::InstallInputHooks(viewport);
     mouse_unlock::Update(self, viewport);
     free_cam::Update(vr, vr && g.haveHead ? &g.head : nullptr);
   }

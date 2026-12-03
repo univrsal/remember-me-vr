@@ -6,7 +6,7 @@
 #include <iterator>
 
 #include "engine.h"
-#include "input_capture.h"
+#include "vrcore/input_capture.h"
 #include "vrcore/hook.h"
 #include "vrcore/log.h"
 #include "vrcore/memory.h"
@@ -63,7 +63,7 @@ void ReleaseClip() {
 }
 
 bool Want() {
-  if (!g_enabled.load(std::memory_order_relaxed) || input_capture::Capturing()) return false;
+  if (!g_enabled.load(std::memory_order_relaxed) || vrcore::input_capture::Capturing()) return false;
   return g_worldMenu || g_lastWorldMs == 0 || GetTickCount64() - g_lastWorldMs > kNoWorldMs;
 }
 

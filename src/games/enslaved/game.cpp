@@ -13,23 +13,23 @@
 #include "vrcore/command_line.h"
 #include "vrcore/compositor.h"
 #include "vrcore/game.h"
+#include "vrcore/gamepad.h"
 #include "vrcore/hot_reload.h"
+#include "vrcore/input_capture.h"
 #include "vrcore/log.h"
 #include "vrcore/process.h"
 #include "vrcore/scene_tap.h"
 #include "vrcore/ue3.h"
-#include "input_capture.h"
 #include "menu.h"
-#include "pad.h"
 #include "render_size.h"
 #include "scene_view_hooks.h"
 #include "window.h"
 
 namespace {
 
-namespace input_capture = ens::input_capture;
+namespace input_capture = vrcore::input_capture;
 namespace menu = ens::menu;
-namespace pad = ens::pad;
+namespace gamepad = vrcore::gamepad;
 
 // PE file-header timestamp (IMAGE_FILE_HEADER::TimeDateStamp) of the Steam build
 // the module is written against (Dec 17 2013).
@@ -48,7 +48,16 @@ class Enslaved final : public vrcore::Game {
     instance_ = this;
     // The config menu (F6): reads the pad and the game's keyboard/mouse input
     // while it's open (input hooks: scene_views, once the viewport exists).
-    pad::Install(/*early=*/true);
+    // No VR controllers as the game's pad yet (needs Enslaved's own device
+    // registration, as in Remember Me): the pad is only read and hidden.
+    gamepad::Configure(config, nullptr);
+    gamepad::Install(/*early=*/true);
+    // Enslaved's older UE3 has InputKey / InputAxis one vtable slot earlier
+    // than Remember Me's (UGameViewportClient vtable 0x01DFAEA8: +0x10, +0x18).
+    input_capture::Options inputOptions;
+    inputOptions.inputKeySlot = 0x10;
+    inputOptions.inputAxisSlot = 0x18;
+    input_capture::Configure(config, inputOptions);
     input_capture::SetNameLookup(&NameOf);
     menu::Configure(config, {config, vrEnabled_ && vrStereo_ ? &compositor_ : nullptr});
     // View setup: VR stereo, the flat side-by-side test, logging.
@@ -77,7 +86,7 @@ class Enslaved final : public vrcore::Game {
                 params.BackBufferHeight, params.Windowed ? "windowed" : "fullscreen", params.BackBufferCount,
                 params.SwapEffect, dxvk ? "DXVK interop available" : "no DXVK interop");
     ens::render_size::OnDevice(params.hDeviceWindow, params.BackBufferWidth, params.BackBufferHeight);
-    pad::Install(/*early=*/false);
+    gamepad::Install(/*early=*/false);
     if (vrEnabled_ && !dxvk) {
       VR_LOG_WARN("VR output needs DXVK's d3d9.dll (Proton's default, or dxvk next to the exe on Windows)");
     }

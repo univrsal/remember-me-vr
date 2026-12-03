@@ -7,8 +7,8 @@
 #include <atomic>
 #include <cmath>
 
-#include "input_capture.h"
-#include "vr_gamepad.h"
+#include "vrcore/input_capture.h"
+#include "vrcore/gamepad.h"
 #include "vrcore/log.h"
 #include "vrcore/math.h"
 #include "vrcore/ue3_space.h"
@@ -75,7 +75,7 @@ bool Active() { return g_active.load(std::memory_order_relaxed); }
 void SetActive(bool active) {
   if (g_active.exchange(active) == active) return;
   if (active) g_restart = true;
-  input_capture::SetFreeCam(active);
+  vrcore::input_capture::SetModCapture(active);
   VR_LOG_INFO("free camera %s", active ? "ON" : "OFF");
 }
 
@@ -88,21 +88,21 @@ void Update(bool vr, const FRotator* head) {
                        : 0.0f;
   g_lastTick = now;
   // The menu has the input while it's open.
-  if (!g_active.load() || !g_initialized || input_capture::MenuOpen()) return;
+  if (!g_active.load() || !g_initialized || vrcore::input_capture::MenuOpen()) return;
 
   // Inputs: x right, y forward, z up (-1..1), look in degrees.
   float mx = 0, my = 0, mz = 0, lookYaw = 0, lookPitch = 0, speed = s.speed;
-  if (input_capture::GameWindowFocused()) {
+  if (vrcore::input_capture::GameWindowFocused()) {
     my += (KeyDown('W') ? 1.0f : 0.0f) - (KeyDown('S') ? 1.0f : 0.0f);
     mx += (KeyDown('D') ? 1.0f : 0.0f) - (KeyDown('A') ? 1.0f : 0.0f);
     mz += (KeyDown('E') || KeyDown(VK_SPACE) ? 1.0f : 0.0f) - (KeyDown('Q') ? 1.0f : 0.0f);
     if (KeyDown(VK_SHIFT)) speed *= s.fastMultiplier;
     if (KeyDown(VK_CONTROL)) speed *= s.slowMultiplier;
   }
-  lookYaw += input_capture::TakeMouseX() * s.mouseSensitivity;
-  lookPitch += input_capture::TakeMouseY() * s.mouseSensitivity * (s.invertMouseY ? -1.0f : 1.0f);
+  lookYaw += vrcore::input_capture::TakeMouseX() * s.mouseSensitivity;
+  lookPitch += vrcore::input_capture::TakeMouseY() * s.mouseSensitivity * (s.invertMouseY ? -1.0f : 1.0f);
   XINPUT_GAMEPAD pad{};
-  if (vr_gamepad::ReadPad(pad)) {
+  if (vrcore::gamepad::ReadPad(pad)) {
     mx += Stick(pad.sThumbLX);
     my += Stick(pad.sThumbLY);
     mz += Trigger(pad.bRightTrigger) - Trigger(pad.bLeftTrigger);

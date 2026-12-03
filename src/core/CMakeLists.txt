@@ -7,7 +7,9 @@ add_library(vrcore OBJECT
   src/d3d9_hooks.cpp
   src/dllmain.cpp
   src/dxvk_interop.cpp
+  src/gamepad.cpp
   src/hook.cpp
+  src/input_capture.cpp
   src/log.cpp
   src/math.cpp
   src/memory.cpp

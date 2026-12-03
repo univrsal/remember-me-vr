@@ -7,7 +7,7 @@
 #include <cinttypes>
 #include <cstdint>
 
-#include "input_capture.h"
+#include "vrcore/input_capture.h"
 #include "vrcore/compositor.h"
 #include "vrcore/hook.h"
 #include "vrcore/log.h"
@@ -302,7 +302,7 @@ void* __fastcall HookCalcSceneView(void* localPlayer, void*, void* family, FVect
   // (streaming view information during loads, ...) stay one full view.
   const bool mainCall = g_depth == 0 && Rva(ret) == kCalcSceneViewMainReturn;
   // The config menu's input capture: the viewport client, once.
-  if (mainCall) input_capture::InstallInputHooks(viewport);
+  if (mainCall) vrcore::input_capture::InstallInputHooks(viewport);
   // VR whenever the headset session runs; otherwise the flat test if it's on.
   vrcore::StereoFrame frame;
   const bool vr = mainCall && g_compositor && g_compositor->BeginStereoFrame(frame);
@@ -452,7 +452,6 @@ void Configure(const vrcore::Config& config, vrcore::Compositor* compositor) {
   g_toggleKey = config.GetInt("Stereo", "ToggleKey", 0x79);
   const float separation = config.GetFloat("Stereo", "EyeSeparation", 6.4f);
   if (separation >= 0.0f && separation <= 1000.0f) g_eyeSeparation = separation;
-  input_capture::Configure(config);
   const int seconds = config.GetInt("Debug", "SceneViewSummarySeconds", 10);
   g_summaryMs = seconds > 0 ? static_cast<DWORD>(seconds) * 1000 : 0;
 }

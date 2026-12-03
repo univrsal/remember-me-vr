@@ -8,18 +8,19 @@
 #include "engine.h"
 #include "free_cam.h"
 #include "hide_actors.h"
-#include "input_capture.h"
 #include "menu.h"
 #include "mirror.h"
 #include "mouse_unlock.h"
+#include "pad_registration.h"
 #include "render_size.h"
 #include "renderer_hooks.h"
 #include "scene_view_hooks.h"
 #include "startup.h"
 #include "sensen_stereo.h"
-#include "vr_gamepad.h"
 #include "vrcore/compositor.h"
 #include "vrcore/game.h"
+#include "vrcore/gamepad.h"
+#include "vrcore/input_capture.h"
 #include "vrcore/log.h"
 #include "vrcore/memory.h"
 #include "vrcore/process.h"
@@ -83,11 +84,12 @@ class RememberMe final : public vrcore::Game {
     sceneViews_.Configure(config, vrEnabled_ ? &compositor_ : nullptr);
     // Before the gamepad hook: the free camera needs it too.
     rm::free_cam::Configure(config);
-    rm::input_capture::Configure(config);
-    rm::input_capture::SetNameLookup(&NameOf);
-    rm::vr_gamepad::Configure(config, vrEnabled_ ? &compositor_ : nullptr);
+    // [FreeCam]: the toggle used to be the free camera's (ToggleKey / PadToggle).
+    vrcore::input_capture::Configure(config, {.legacySection = "FreeCam"});
+    vrcore::input_capture::SetNameLookup(&NameOf);
+    vrcore::gamepad::Configure(config, vrEnabled_ ? &compositor_ : nullptr);
     // As early as possible: the game may look for gamepads before the device exists.
-    rm::vr_gamepad::Install(/*early=*/true);
+    vrcore::gamepad::Install(/*early=*/true);
     rm::renderer_hooks::Configure(config);
     rm::sensen_stereo::Configure(config);
     rm::draw_fixes::Configure(config);
@@ -116,14 +118,14 @@ class RememberMe final : public vrcore::Game {
                 dxvk ? "DXVK interop available" : "no DXVK interop");
     rm::render_size::OnDevice(params.hDeviceWindow, params.BackBufferWidth, params.BackBufferHeight);
     if (!dxvk) VR_LOG_WARN("VR output needs DXVK's d3d9.dll (Proton's default, or dxvk next to the exe on Windows)");
-    rm::vr_gamepad::Install();
+    vrcore::gamepad::Install(/*early=*/false);
     rm::startup::InstallLate();
     // The exe is unpacked and the engine initialised by now: map UE3's reflection.
     // Hard-coded engine addresses: only on the build they were found in.
     if (engineHooks_ && !engineHooksInstalled_) {
       if (knownBuild_) {
         engineHooksInstalled_ = sceneViews_.Install();
-        rm::vr_gamepad::InstallDeviceRegistration();
+        rm::pad_registration::Install();
         rm::mouse_unlock::Install();
         // Stereo fixes at the D3D9 level (right-eye view offset) and the
         // per-eye diagnostics that trace through the same hooks.
@@ -197,7 +199,7 @@ class RememberMe final : public vrcore::Game {
     rm::renderer_hooks::EndFrame();
     // Config menu (if open): rendered before the compositor, which shows it on
     // its own panel, and drawn into the window after the mirror.
-    rm::input_capture::Poll();
+    vrcore::input_capture::Poll();
     IDirect3DTexture9* menu = rm::menu::Render(device);
     if (vrEnabled_) {
       IDirect3DTexture9* scene = vrcore::scene_tap::Take();
