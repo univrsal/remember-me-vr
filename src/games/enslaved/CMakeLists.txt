@@ -1,6 +1,6 @@
 vrcore_add_mod(EnslavedVR
   PROXY dinput8
-  SOURCES game.cpp scene_view_hooks.cpp window.cpp)
+  SOURCES game.cpp render_size.cpp scene_view_hooks.cpp window.cpp)
 
 # Ship the default config next to the DLL in the build tree.
 add_custom_command(TARGET EnslavedVR POST_BUILD

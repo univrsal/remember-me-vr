@@ -18,6 +18,7 @@
 #include "vrcore/process.h"
 #include "vrcore/scene_tap.h"
 #include "vrcore/ue3.h"
+#include "render_size.h"
 #include "scene_view_hooks.h"
 #include "window.h"
 
@@ -32,6 +33,7 @@ class Enslaved final : public vrcore::Game {
   vrcore::GameInfo Info() const override { return {"Enslaved", L"EnslavedVR", L"Enslaved.exe", kKnownTimestamp}; }
 
   void OnAttach(const vrcore::Config& config, bool knownBuild) override {
+    knownBuild_ = knownBuild;
     // Before engine init creates the viewport (no SteamStub: the code is final already).
     ens::window::Configure(config);
     ens::window::Install(knownBuild);
@@ -48,10 +50,20 @@ class Enslaved final : public vrcore::Game {
     traceKey_ = config.GetInt("Debug", "TraceFrameKey", 0x76);     // F7
   }
 
+  // Before the engine creates its viewport (and with it the D3D9 device).
+  void OnDirect3DCreated() override { ens::render_size::Install(knownBuild_); }
+
+  bool LetterboxPresent() const override { return ens::render_size::Managed(); }
+
+  void AdjustPresentParameters(D3DPRESENT_PARAMETERS& params) override {
+    ens::render_size::AdjustPresentParameters(params);
+  }
+
   void OnDeviceCreated(IDirect3DDevice9*, const D3DPRESENT_PARAMETERS& params, const vrcore::DxvkInterop* dxvk) override {
     VR_LOG_INFO("game device: backbuffer %ux%u, %s, %u buffer(s), swap effect %d, %s", params.BackBufferWidth,
                 params.BackBufferHeight, params.Windowed ? "windowed" : "fullscreen", params.BackBufferCount,
                 params.SwapEffect, dxvk ? "DXVK interop available" : "no DXVK interop");
+    ens::render_size::OnDevice(params.hDeviceWindow, params.BackBufferWidth, params.BackBufferHeight);
     if (vrEnabled_ && !dxvk) {
       VR_LOG_WARN("VR output needs DXVK's d3d9.dll (Proton's default, or dxvk next to the exe on Windows)");
     }
@@ -95,6 +107,10 @@ class Enslaved final : public vrcore::Game {
       IDirect3DTexture9* ui = vrcore::scene_tap::TakeUi();
       const bool stereoAllowed = !vrcore::scene_tap::Enabled() || vrcore::scene_tap::SceneDrawnThisFrame();
       compositor_.OnPresent(device, scene, ui, nullptr, stereoAllowed);
+      // The UI goes to its panel only while the headset shows stereo frames;
+      // otherwise it stays in the window (takes effect from the next frame).
+      vrcore::scene_tap::EnableUiRedirect(uiPanel_ && compositor_.StereoActive());
+      ens::render_size::OnEyeSize(compositor_.EyeWidth(), compositor_.EyeHeight());
       if (scene) scene->Release();
       if (ui) ui->Release();
     }
@@ -120,11 +136,17 @@ class Enslaved final : public vrcore::Game {
     vr.screenDistance = config.GetFloat("VR", "ScreenDistance", vr.screenDistance);
     vr.screenWidth = config.GetFloat("VR", "ScreenWidth", vr.screenWidth);
     vr.recenterKey = config.GetInt("VR", "RecenterKey", vr.recenterKey);
-    vr.uiDistance = config.GetFloat("VR", "UiDistance", vr.uiDistance);
-    vr.uiWidth = config.GetFloat("VR", "UiWidth", vr.uiWidth);
+    // Enslaved's HUD text has a fixed pixel size: a close, fairly large panel
+    // keeps it readable at the headset's render resolution.
+    vr.uiDistance = config.GetFloat("VR", "UiDistance", 0.7f);
+    vr.uiWidth = config.GetFloat("VR", "UiWidth", 1.2f);
     vr.uiHeight = config.GetFloat("VR", "UiHeight", vr.uiHeight);
     vr.appName = "Enslaved VR";
     vr.perfLogSeconds = static_cast<unsigned>(std::max(0, config.GetInt("Debug", "PerfLogSeconds", 0)));
+    // Render at the headset's resolution whatever the window size (stereo only;
+    // the window stays at [Window] Width x Height).
+    ens::render_size::Configure(config, vrEnabled_ && vrStereo_, vrEnabled_);
+    vr.windowSizeHint = false;
     compositor_.Configure(vr);
     // Splits each frame's backbuffer work into scene and UI (hooks D3D9 draws:
     // before the device exists). Enslaved's scene reaches the backbuffer as
@@ -136,7 +158,8 @@ class Enslaved final : public vrcore::Game {
     const bool sceneTap = vrEnabled_ && config.GetString("VR", "StereoSource", "scene") == "scene";
     vrcore::scene_tap::Enable(sceneTap);
     vrcore::scene_tap::SetUiLayout(vrcore::scene_tap::UiLayout::FullFrame);
-    vrcore::scene_tap::EnableUiRedirect(sceneTap && config.GetBool("VR", "UiPanel", true));
+    uiPanel_ = sceneTap && config.GetBool("VR", "UiPanel", true);
+    vrcore::scene_tap::EnableUiRedirect(false);  // from the first stereo frame on (OnPresent)
     vrcore::scene_tap::EnableUiMirror(false);
     VR_LOG_INFO("VR %s: mode %s, screen fallback %.1f m wide at %.1f m, recenter key 0x%02x",
                 vrEnabled_ ? "on" : "off", vrStereo_ ? "stereo" : "screen", vr.screenWidth, vr.screenDistance,
@@ -162,8 +185,10 @@ class Enslaved final : public vrcore::Game {
   int traceKey_ = 0;
   bool traceKeyDown_ = false;
   vrcore::ue3::Reflection reflection_;
+  bool knownBuild_ = false;
   bool vrEnabled_ = true;
   bool vrStereo_ = true;
+  bool uiPanel_ = false;
   vrcore::Compositor compositor_;
   uint64_t frames_ = 0;
 };

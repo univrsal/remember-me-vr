@@ -100,9 +100,29 @@ RM's `scene_view_hooks.cpp` mixes the generic stereo logic with RM-only parts (S
 - **The 3D scene renders correctly in both views** (lighting, light shafts, fog, emissive effects, post-process), at the same frame rate as mono. Family views `0 -> 2`, two view-point and two projection calls per frame, right view never null.
 - **The 2D UI is drawn once over the full backbuffer**, independent of the views: tutorial hints span both halves, the pause menu keeps its full-screen layout. Unlike Remember Me, it is *not* laid out in View[0]'s rect. For VR this is the easy case (draw the UI once into its own panel), but `vrcore::scene_tap`'s UI redirect only triggers when the UI viewport covers the left half (RM's stereo signature), so it needs another trigger for Enslaved (e.g. the module telling it which frames are stereo).
 
+## Render size (`src/games/enslaved/render_size.cpp`)
+
+| What | VA | Notes |
+|---|---|---|
+| Viewport resize to the RHI | `0x0158A430` | `__thiscall` on the `FWindowsViewport` `(NewSizeX, NewSizeY, bFullscreen, flag)`, `ret 0x10`; end of `Resize` (`0x0158ACE0`, vtable slot 1 at `0x020AC11C`). Sizes the D3D9 backbuffer to the largest viewport (RHI vtable `+0x1C4`) and calls `FViewport::UpdateViewportRHI` (`0x007C4640`). Hooked: gets the VR size while the window keeps its own |
+| `WM_SIZE` handler | `0x01589130` | from the window procedure (`0x0158CE40`, case at `0x0158D676`): resizes the viewport to the client size **only if they differ** (unlike Remember Me's). Hooked: the mod forces a resize through it (posted `WM_SIZE`, game thread), and window size changes are ignored while the render size is managed |
+| Mouse | `0x01589030` / `0x01589060` / `0x01589090` / `0x015890D0` | `GetMouseX/Y`, `GetMousePos`, `SetMouse` on the `FViewport`; the same code as Remember Me's |
+| `FWindowsViewport` | — | `+0x68` HWND; `FViewport` at `+0x4` (window at `FViewport+0x64`) |
+
+The game sometimes re-applies its viewport's size to its window (a windowed `Resize` at the render size); the window hook keeps `[Window] Width × Height` then.
+
+## UI
+
+- The UI (UE3 Canvas: HUD, hints, subtitles, pause menu) is drawn once over the full backbuffer after the scene (one post-process draw per view, sampling the HDR scene colour). vrcore's scene tap redirects it to the VR UI panel (`UiLayout::FullFrame`).
+- The Canvas base transform is a **3D projection** (`c6` of the canvas vertex shader: pixels at depth W/2, FOV 90), uploaded transposed (the shader's CTAB says column-major; the values are rows).
+- **Menus scale with the resolution; HUD text doesn't.** The pause menu lays out from the viewport size (its draws are in render pixels). Hint text has a fixed pixel size and gets small at the headset resolution. It isn't drawn through `UCanvas::WrappedPrint` (`0x00B6C630`; `UCanvas` natives at `0x02319400`: `execDrawText` `0x00B6CD00`, `execTextSize` `0x00B56C80` → `StringSize` `0x00B4E400`, `execStrLen` `0x00B6F980`): only `TextSize` of score numbers went through those. Shrinking the `UCanvas` layout (`UCanvas::Update` `0x00B53710`: `ClipX/Y = SizeX/Y` at `+0x60/+0x64`) and scaling the UI back up moved the self-scaling menus off-screen. Current answer: a close, fairly large UI panel (`UiDistance=0.7`, `UiWidth=1.2`).
+- Text uses UE3's distance-field font shader (`SmoothWidth` ≈ 0.012).
+
 ## Open questions
 
 - What the other two `CalcSceneView` callers are.
 - Whether Ninja Theory's render passes cope with two views per family (RM's did, apart from the UI). Test with the flat side-by-side mode first.
 - When `bConstrainAspectRatio` is set, if ever (not in the intro cutscene). The stereo hook should still bypass it.
-- Where the UI (Scaleform or Canvas) takes its viewport from.
+- Which code draws the HUD hints (not `UCanvas::WrappedPrint`), if their text should be enlarged at the source.
+- A highlight effect on objects (where to go next) differs between the eyes.
+- Close-up cutscene shots clip at the 10 uu near plane (`0x02312DFC`).

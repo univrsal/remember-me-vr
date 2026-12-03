@@ -1,5 +1,7 @@
 #include "window.h"
 
+#include "render_size.h"
+
 #include <cstdint>
 
 #include "vrcore/hook.h"
@@ -35,6 +37,17 @@ void __fastcall HookResize(void* self, void*, uint32_t sizeX, uint32_t sizeY, ui
     sizeX = g_width;
     sizeY = g_height;
     fullscreen = 0;
+  } else if (ens::render_size::IsRenderSize(sizeX, sizeY)) {
+    // The game re-applies its viewport's size, which is the VR render size:
+    // the window gets the configured size instead (the render size hook
+    // still gives the engine the VR size).
+    if (g_logs < 20) {
+      ++g_logs;
+      VR_LOG_INFO("window: game asked for the %ux%u render size as its window; %ux%u instead", sizeX, sizeY, g_width,
+                  g_height);
+    }
+    sizeX = g_width;
+    sizeY = g_height;
   } else if (g_logs < 20) {
     ++g_logs;
     VR_LOG_DEBUG("window: game resized to %ux%u windowed", sizeX, sizeY);
@@ -72,6 +85,13 @@ void Install(bool knownBuild) {
                                         reinterpret_cast<void**>(&g_origResize));
   VR_LOG_INFO("window: %s", ok ? "fullscreen requests become a window" : "hook FAILED; fullscreen");
   if (ok) VR_LOG_INFO("window: %ux%u windowed", g_width, g_height);
+}
+
+bool ConfiguredSize(uint32_t& width, uint32_t& height) {
+  if (!g_enabled || !g_origResize) return false;
+  width = g_width;
+  height = g_height;
+  return true;
 }
 
 }  // namespace ens::window

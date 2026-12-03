@@ -1,7 +1,11 @@
 #include "vrcore/scene_tap.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
 
 #include "vrcore/hook.h"
 #include "vrcore/log.h"
@@ -43,6 +47,53 @@ bool g_enabled = false;
 bool g_uiEnabled = false;
 UiLayout g_uiLayout = UiLayout::LeftView;
 bool g_sceneDrawn = false;  // FullFrame: a scene draw went into the backbuffer this frame
+
+// Diagnostic: a pixel shader's float4 constants by name (CTAB), for the trace.
+struct NamedConstant {
+  std::string name;
+  int reg = 0, count = 0;
+};
+std::vector<NamedConstant> PixelConstants(IDirect3DPixelShader9* shader) {
+  std::vector<NamedConstant> out;
+  UINT size = 0;
+  if (FAILED(shader->GetFunction(nullptr, &size)) || size < 8 || size > (1u << 20)) return out;
+  std::vector<DWORD> code((size + 3) / 4);
+  if (FAILED(shader->GetFunction(code.data(), &size))) return out;
+  for (size_t i = 1; i < code.size();) {
+    const DWORD token = code[i];
+    if ((token & 0xFFFF) != 0xFFFE) break;
+    const size_t length = token >> 16;
+    if (length >= 1 && i + 1 + length <= code.size() && code[i + 1] == 0x42415443 /* 'CTAB' */) {
+      const auto* base = reinterpret_cast<const uint8_t*>(&code[i + 2]);
+      const size_t bytes = (length - 1) * 4;
+      auto u32 = [&](size_t off) {
+        DWORD v = 0;
+        if (off + 4 <= bytes) std::memcpy(&v, base + off, 4);
+        return v;
+      };
+      auto u16 = [&](size_t off) {
+        WORD v = 0;
+        if (off + 2 <= bytes) std::memcpy(&v, base + off, 2);
+        return v;
+      };
+      const DWORD count = u32(12), infos = u32(16);
+      for (DWORD c = 0; c < count && c < 64; ++c) {
+        const size_t ci = infos + c * 20;
+        const DWORD name = u32(ci);
+        if (u16(ci + 4) != 2 /* float4 */ || name >= bytes) continue;
+        NamedConstant nc;
+        const char* n = reinterpret_cast<const char*>(base + name);
+        nc.name.assign(n, strnlen(n, bytes - name));
+        nc.reg = u16(ci + 6);
+        nc.count = u16(ci + 8);
+        out.push_back(nc);
+      }
+      break;
+    }
+    i += 1 + length;
+  }
+  return out;
+}
 
 IDirect3DSurface9* g_backbuffer = nullptr;  // identity only, refreshed per frame
 D3DSURFACE_DESC g_backbufferDesc{};
@@ -153,10 +204,38 @@ void TraceDraw(IDirect3DDevice9* device, const char* kind, UINT count) {
   IDirect3DPixelShader9* ps = nullptr;
   device->GetVertexShader(&vs);
   device->GetPixelShader(&ps);
-  VR_LOG_INFO("scene tap trace:   draw #%u %s x%u%s: viewport %lu,%lu %lux%lu; tex0 %s; blend %s %lu/%lu; z %lu; "
-              "write 0x%lx; vs %p ps %p",
+  DWORD scissorOn = 0;
+  RECT sc{};
+  device->GetRenderState(D3DRS_SCISSORTESTENABLE, &scissorOn);
+  if (scissorOn) device->GetScissorRect(&sc);
+  char scissorText[64] = "off";
+  if (scissorOn) snprintf(scissorText, sizeof(scissorText), "%ld,%ld-%ld,%ld", sc.left, sc.top, sc.right, sc.bottom);
+  VR_LOG_INFO("scene tap trace:   draw #%u %s x%u%s: viewport %lu,%lu %lux%lu; scissor %s; tex0 %s; blend %s %lu/%lu; "
+              "z %lu; write 0x%lx; vs %p ps %p",
               g_traceDraw, kind, count, g_uiRedirected ? " [UI redirected]" : "", vp.X, vp.Y, vp.Width, vp.Height,
-              tex, blend ? "on" : "off", src, dst, z, colorWrite, static_cast<void*>(vs), static_cast<void*>(ps));
+              scissorText, tex, blend ? "on" : "off", src, dst, z, colorWrite, static_cast<void*>(vs),
+              static_cast<void*>(ps));
+  // UI draws: the pixel shader's named constants (once per shader per frame).
+  static IDirect3DPixelShader9* s_dumped[32];
+  static int s_dumpedCount = 0;
+  static uint32_t s_dumpFrameDraw = 0;
+  if (g_traceDraw < s_dumpFrameDraw) s_dumpedCount = 0;  // new frame
+  s_dumpFrameDraw = g_traceDraw;
+  bool dumped = false;
+  for (int i = 0; i < s_dumpedCount; ++i) dumped = dumped || s_dumped[i] == ps;
+  if (ps && !dumped && s_dumpedCount < 32 && TraceLine()) {
+    s_dumped[s_dumpedCount++] = ps;
+    std::string line;
+    for (const NamedConstant& c : PixelConstants(ps)) {
+      float v[4 * 4]{};
+      const int n = std::min(c.count, 4);
+      if (n <= 0 || FAILED(device->GetPixelShaderConstantF(c.reg, v, n))) continue;
+      char buf[160];
+      snprintf(buf, sizeof(buf), " %s(c%d)=%.4g,%.4g,%.4g,%.4g", c.name.c_str(), c.reg, v[0], v[1], v[2], v[3]);
+      line += buf;
+    }
+    VR_LOG_INFO("scene tap trace:     ps %p constants:%s", static_cast<void*>(ps), line.empty() ? " none" : line.c_str());
+  }
   if (vs) vs->Release();
   if (ps) ps->Release();
 }

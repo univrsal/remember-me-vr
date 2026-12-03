@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "vrcore/config.h"
 
 namespace ens::window {
@@ -21,5 +23,8 @@ namespace ens::window {
 // during engine init, and the exe has no SteamStub, so its code is final then.
 void Configure(const vrcore::Config& config);
 void Install(bool knownBuild);
+// The configured window size ([Window] Width x Height), false if the game's
+// own settings apply (Windowed=0).
+bool ConfiguredSize(uint32_t& width, uint32_t& height);
 
 }  // namespace ens::window
