@@ -61,6 +61,11 @@ enum class Mode { Window, Auto, Fixed };
 
 Mode g_mode = Mode::Window;
 std::atomic<float> g_scale{1.0f};
+// The config menu's render scale: applies at the next start. Shrinking the
+// viewport live leaves the engine's D3D9 backbuffer at its old size (a
+// windowed UE3 backbuffer never shrinks; no device reset), with the frame in
+// its top-left corner, while the compositor splits the whole backbuffer.
+std::atomic<float> g_pendingScale{1.0f};
 uint32_t g_fixedWidth = 0, g_fixedHeight = 0;
 bool g_enabled = false;
 bool g_installed = false;
@@ -267,6 +272,7 @@ void Configure(const vrcore::Config& config, bool enabled, bool vr) {
     g_mode = Mode::Auto;
   }
   g_scale = std::clamp(config.GetFloat("VR", "RenderScale", 1.0f), 0.25f, 2.0f);
+  g_pendingScale = g_scale.load();
 }
 
 bool Managed() { return g_installed && g_outWidth.load() != 0; }
@@ -343,19 +349,15 @@ void AdjustPresentParameters(D3DPRESENT_PARAMETERS& params) {
 }
 
 bool AutoSize() { return g_installed && g_mode == Mode::Auto; }
-float RenderScale() { return g_scale; }
+float RenderScale() { return g_pendingScale; }
 
-void SetRenderScale(float scale) {
-  scale = std::clamp(scale, 0.25f, 2.0f);
-  if (g_scale.exchange(scale) == scale || !AutoSize()) return;
-  RequestResize("render scale changed");
-}
+void SetRenderScale(float scale) { g_pendingScale = std::clamp(scale, 0.25f, 2.0f); }
 
 bool DisableVSync() { return g_disableVSync; }
 void SetDisableVSync(bool on) { g_disableVSync = on; }
 
 void Save(const vrcore::Config& config) {
-  config.SetFloat("VR", "RenderScale", g_scale);
+  config.SetFloat("VR", "RenderScale", g_pendingScale);
   config.SetBool("VR", "DisableVSync", g_disableVSync);
 }
 

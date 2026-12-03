@@ -19,7 +19,7 @@ Values are Windows virtual-key codes (`0x77` = F8); `0` disables a key.
 - `RenderSize`, `RenderScale`: the resolution the game renders at in stereo, independent of the window (see [Resolution and window size](#resolution-and-window-size)).
 - `ForceWindowed`, `DisableVSync` (both on by default; also in the menu's Display tab, applied at the next start): start the game in a window that fits the screen, and without vsync, whatever the game's own graphics settings say.
 - `StereoSource`: `scene` (the game's internal scene image; recommended) or `backbuffer`.
-- `WorldScale`: Unreal units per metre of head movement. Larger = you feel smaller.
+- `WorldScale`: Unreal units per metre of head movement. Larger = you feel bigger (the world looks smaller).
 - `CameraOrientation`: `yaw` keeps the horizon level (game camera pitch/roll ignored); `full` follows the game camera.
 - `UiPanel`, `UiDistance`, `UiWidth`, `UiHeight`: the game's UI (menus, HUD, subtitles) on its own floating panel in stereo.
 - `FlatLoadingScreens`, `FlatMenus`: show loading screens and the pause/Sensen/Combo Lab menus on a flat panel instead of in stereo.

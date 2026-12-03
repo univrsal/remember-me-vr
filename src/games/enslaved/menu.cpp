@@ -27,7 +27,8 @@ constexpr UINT kWidth = 1280;  // menu texture (VR panel aspect follows it)
 constexpr UINT kHeight = 960;
 
 Targets g_targets;
-float g_cursorSpeed = 20.0f;  // [Menu] CursorSpeed: menu pixels per mouse count
+float g_cursorSpeed = 3.3f;  // [Menu] CursorSpeed: menu pixels per mouse count
+constexpr float kWorldSizeReference = 50.0f;  // Unreal units per metre shown as world size 1
 bool g_imguiReady = false;
 bool g_backendReady = false;
 IDirect3DDevice9* g_device = nullptr;  // identity only
@@ -277,6 +278,8 @@ void Save() {
     config.SetFloat("VR", "ScreenWidth", s.screenWidth);
     config.SetFloat("VR", "MenuDistance", s.menuDistance);
     config.SetFloat("VR", "MenuWidth", s.menuWidth);
+    config.SetFloat("VR", "UiPullInX", vrcore::scene_tap::UiPullInX());
+    config.SetFloat("VR", "UiPullInY", vrcore::scene_tap::UiPullInY());
   }
   const bool ok = config.Exists();
   Status(ok ? "Saved to EnslavedVR.ini" : "Saving failed (INI not found)");
@@ -300,9 +303,14 @@ void VrTab() {
   ImGui::SameLine();
   ImGui::TextDisabled("(F8)");
   ImGui::BeginDisabled(!scene_views::Installed());
-  float scale = scene_views::WorldScale();
-  if (ImGui::SliderFloat("World scale (uu per metre)", &scale, 10.0f, 200.0f, "%.0f")) scene_views::SetWorldScale(scale);
-  Help("Larger = you feel smaller.");
+  // Shown as how big the world looks (1 = 50 Unreal units per metre of head
+  // movement); stored as units per metre, which works the other way round.
+  float size = kWorldSizeReference / scene_views::WorldScale();
+  if (ImGui::SliderFloat("World size", &size, 0.05f, 20.0f, "%.2fx", ImGuiSliderFlags_Logarithmic)) {
+    scene_views::SetWorldScale(kWorldSizeReference / size);
+  }
+  Help("How big the world looks around you: larger = the world is bigger (you feel smaller).\n"
+       "1.00 = 50 Unreal units per metre of head movement ([VR] WorldScale).");
   int orientation = scene_views::FullOrientation() ? 1 : 0;
   if (ImGui::Combo("Camera orientation", &orientation, "Yaw only (level horizon)\0Full (follow game pitch/roll)\0")) {
     scene_views::SetFullOrientation(orientation == 1);
@@ -314,6 +322,12 @@ void VrTab() {
   ImGui::SliderFloat("HUD width", &s.uiWidth, 0.3f, 4.0f, "%.2f");
   ImGui::SliderFloat("HUD height offset", &s.uiHeight, -1.5f, 1.5f, "%.2f");
   Help("The game's HUD, hints, subtitles and menus, on a panel in front of you.");
+  float pull[2] = {vrcore::scene_tap::UiPullInX() * 100.0f, vrcore::scene_tap::UiPullInY() * 100.0f};
+  if (ImGui::SliderFloat2("HUD pull-in (% of width, height)", pull, 0.0f, 30.0f, "%.0f")) {
+    vrcore::scene_tap::SetUiPullIn(pull[0] / 100.0f, pull[1] / 100.0f);
+  }
+  Help("Moves HUD elements in the outer thirds of the screen (health, objectives, ...) inwards,\n"
+       "so they're in view. Their size stays the same; menus aren't moved.");
   ImGui::SliderFloat("Flat panel distance", &s.screenDistance, 0.5f, 10.0f, "%.2f");
   ImGui::SliderFloat("Flat panel width", &s.screenWidth, 0.5f, 10.0f, "%.2f");
   Help("Frames without a 3D scene (title cards, loading) are shown on a flat panel.");
@@ -324,13 +338,12 @@ void VrTab() {
 
 void RenderingTab() {
   ImGui::BeginDisabled(!render_size::AutoSize());
-  // Applied when the slider is released: every change resizes the game's viewport (a device reset).
-  static float renderScale = 0.0f;
-  if (!ImGui::IsAnyItemActive()) renderScale = render_size::RenderScale();
-  ImGui::SliderFloat("Render scale", &renderScale, 0.5f, 1.5f, "%.2f");
-  if (ImGui::IsItemDeactivatedAfterEdit()) render_size::SetRenderScale(renderScale);
-  Help("Resolution relative to the headset's recommended size (applies on release).\n"
-       "Lower for speed, higher for sharpness.");
+  float renderScale = render_size::RenderScale();
+  if (ImGui::SliderFloat("Render scale (next start)", &renderScale, 0.5f, 1.5f, "%.2f")) {
+    render_size::SetRenderScale(renderScale);
+  }
+  Help("Resolution relative to the headset's recommended size: lower for speed, higher for sharpness.\n"
+       "Takes effect at the next start (Save first).");
   ImGui::EndDisabled();
   if (!render_size::AutoSize()) ImGui::TextDisabled("([VR] RenderSize isn't auto)");
   ImGui::SliderFloat("Menu cursor speed", &g_cursorSpeed, 1.0f, 60.0f, "%.1f");

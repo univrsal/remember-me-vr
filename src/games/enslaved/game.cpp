@@ -100,6 +100,16 @@ class Enslaved final : public vrcore::Game {
       if (down && !toggleKeyDown_) ens::scene_views::ToggleSideBySide();
       toggleKeyDown_ = down;
     }
+    // Development: a file EnslavedVR.trace next to the DLL traces the next
+    // frame like the trace key (and is deleted), checked about once a second.
+    if (frames_ % 60 == 0) {
+      const std::wstring trigger = vrcore::ModDirectory() + L"EnslavedVR.trace";
+      if (GetFileAttributesW(trigger.c_str()) != INVALID_FILE_ATTRIBUTES && DeleteFileW(trigger.c_str()) &&
+          vrcore::scene_tap::Enabled()) {
+        VR_LOG_INFO("tracing the next frame's draws (EnslavedVR.trace)");
+        vrcore::scene_tap::TraceFrames(1);
+      }
+    }
     if (traceKey_) {
       const bool down = (GetAsyncKeyState(traceKey_) & 0x8000) != 0;
       if (down && !traceKeyDown_) {
@@ -163,8 +173,8 @@ class Enslaved final : public vrcore::Game {
     vr.recenterKey = config.GetInt("VR", "RecenterKey", vr.recenterKey);
     // Enslaved's HUD text has a fixed pixel size: a close, fairly large panel
     // keeps it readable at the headset's render resolution.
-    vr.uiDistance = config.GetFloat("VR", "UiDistance", 0.7f);
-    vr.uiWidth = config.GetFloat("VR", "UiWidth", 1.2f);
+    vr.uiDistance = config.GetFloat("VR", "UiDistance", 0.56f);
+    vr.uiWidth = config.GetFloat("VR", "UiWidth", 1.53f);
     vr.uiHeight = config.GetFloat("VR", "UiHeight", vr.uiHeight);
     vr.appName = "Enslaved VR";
     vr.perfLogSeconds = static_cast<unsigned>(std::max(0, config.GetInt("Debug", "PerfLogSeconds", 0)));
@@ -186,6 +196,9 @@ class Enslaved final : public vrcore::Game {
     uiPanel_ = sceneTap && config.GetBool("VR", "UiPanel", true);
     vrcore::scene_tap::EnableUiRedirect(false);  // from the first stereo frame on (OnPresent)
     vrcore::scene_tap::EnableUiMirror(false);
+    // HUD elements in the screen's corners are out of view in VR: pull the
+    // outer thirds of the UI inwards (menus keep their layout).
+    vrcore::scene_tap::SetUiPullIn(config.GetFloat("VR", "UiPullInX", 0.19f), config.GetFloat("VR", "UiPullInY", 0.06f));
     VR_LOG_INFO("VR %s: mode %s, screen fallback %.1f m wide at %.1f m, recenter key 0x%02x",
                 vrEnabled_ ? "on" : "off", vrStereo_ ? "stereo" : "screen", vr.screenWidth, vr.screenDistance,
                 vr.recenterKey);

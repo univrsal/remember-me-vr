@@ -26,8 +26,9 @@ void Enable(bool enable);
 //  - LeftView: as above; the scene image is the texture the first
 //    backbuffer draw samples.
 //  - FullFrame: the UI is drawn once over the whole backbuffer, after the
-//    scene, which reaches the backbuffer through draws that sample a render
-//    target (e.g. the final post-process pass, once per view). Once such a
+//    scene, which reaches the backbuffer through opaque (no alpha blending)
+//    draws that sample a render target (e.g. the final post-process pass, once
+//    per view); UI may sample render targets too, but blends. Once such a
 //    draw happened in a frame, every later backbuffer draw is UI (redirected
 //    into a backbuffer-sized texture); frames without one (2D only) are left
 //    alone. No scene texture is recorded (Take() returns null): the backbuffer
@@ -37,6 +38,18 @@ void SetUiLayout(UiLayout layout);
 // FullFrame: true once a scene draw went into the backbuffer this frame (valid
 // until Present returns).
 bool SceneDrawnThisFrame();
+// FullFrame, UI redirect: UI draws whose centre lies in the outer third of
+// the screen are moved inwards by `fractionX` of its width (left/right
+// thirds) and `fractionY` of its height (top/bottom thirds), without changing
+// their size: HUD elements in the corners come into view on the VR panel.
+// Client-memory draws whose vertex shader has a "Transform" or
+// "ViewProjectionMatrix" float4x4 (found in its constant table; the position
+// is the vertex's first float4) are moved; a draw covering most of the screen (a menu's backdrop) turns it off
+// for the rest of the frame, so menus keep their layout. 0 = off (0..0.3).
+// Any thread.
+void SetUiPullIn(float fractionX, float fractionY);
+float UiPullInX();
+float UiPullInY();
 void EnableUiRedirect(bool enable);
 // With the UI redirect: also draw each redirected UI draw into the backbuffer
 // (where the game put it), so the window still shows the UI.

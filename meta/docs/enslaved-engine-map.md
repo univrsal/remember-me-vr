@@ -117,6 +117,8 @@ The game sometimes re-applies its viewport's size to its window (a windowed `Res
 - The Canvas base transform is a **3D projection** (`c6` of the canvas vertex shader: pixels at depth W/2, FOV 90), uploaded transposed (the shader's CTAB says column-major; the values are rows).
 - **Menus scale with the resolution; HUD text doesn't.** The pause menu lays out from the viewport size (its draws are in render pixels). Hint text has a fixed pixel size and gets small at the headset resolution. It isn't drawn through `UCanvas::WrappedPrint` (`0x00B6C630`; `UCanvas` natives at `0x02319400`: `execDrawText` `0x00B6CD00`, `execTextSize` `0x00B56C80` → `StringSize` `0x00B4E400`, `execStrLen` `0x00B6F980`): only `TextSize` of score numbers went through those. Shrinking the `UCanvas` layout (`UCanvas::Update` `0x00B53710`: `ClipX/Y = SizeX/Y` at `+0x60/+0x64`) and scaling the UI back up moved the self-scaling menus off-screen. Current answer: a close, fairly large UI panel (`UiDistance=0.7`, `UiWidth=1.2`).
 - Text uses UE3's distance-field font shader (`SmoothWidth` ≈ 0.012).
+- **Gameplay HUD:** `MonkeyGame.MKGameHUD` (Canvas HUD) with script widgets (`MKHUDWidget`: `Position`, `m_AlignmentX/Y`, `m_WidgetScale`, `bUseWorldToScreen`; positions computed in script, `GetPosition`). No title-safe/safe-region setting is used. Tutorial prompts are a UI scene (`m_PromptScene`). Health etc. are drawn with materials (`DrawPrimitiveUP`, the material's vertex shader with `ViewProjectionMatrix` in `c0`); some of those materials sample the HDR scene buffer while blending, so the scene tap only counts **opaque** render-target copies as scene.
+- **HUD pull-in** (`[VR] UiPullInX/Y`, `scene_tap::SetUiPullIn`): UI draws whose centre is in the outer third of the screen are moved inwards by a fraction of the screen (translation added to the draw's `Transform`/`ViewProjectionMatrix`, restored after the draw), so the corner HUD is in view on the panel. A draw covering most of the screen (a menu backdrop) turns it off for the rest of the frame.
 
 ## Open questions
 
@@ -124,5 +126,6 @@ The game sometimes re-applies its viewport's size to its window (a windowed `Res
 - Whether Ninja Theory's render passes cope with two views per family (RM's did, apart from the UI). Test with the flat side-by-side mode first.
 - When `bConstrainAspectRatio` is set, if ever (not in the intro cutscene). The stereo hook should still bypass it.
 - Which code draws the HUD hints (not `UCanvas::WrappedPrint`), if their text should be enlarged at the source.
+- The render scale only applies at startup: shrinking the viewport live doesn't make the engine reset its D3D9 backbuffer (windowed UE3 backbuffers only grow), so the frame would sit in the top-left of a larger backbuffer.
 - A highlight effect on objects (where to go next) differs between the eyes.
 - Close-up cutscene shots clip at the 10 uu near plane (`0x02312DFC`).

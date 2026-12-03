@@ -46,8 +46,9 @@ bool IsRenderSize(uint32_t width, uint32_t height);
 // Before CreateDevice/Reset: backbuffer = the engine viewport; DisableVSync.
 void AdjustPresentParameters(D3DPRESENT_PARAMETERS& params);
 
-// Config menu (any thread). RenderSize=auto: the render scale applies live
-// (the viewport is resized on the game thread).
+// Config menu (any thread). RenderSize=auto: the render scale takes effect at
+// the next start (Save first): shrinking the viewport live doesn't shrink the
+// engine's backbuffer.
 bool AutoSize();
 float RenderScale();
 void SetRenderScale(float scale);

@@ -349,7 +349,7 @@ void VrTab() {
   if (sv) {
     float scale = sv->WorldScale();
     if (ImGui::SliderFloat("World scale (uu per metre)", &scale, 10.0f, 200.0f, "%.0f")) sv->SetWorldScale(scale);
-    Help("Larger = you feel smaller.");
+    Help("Larger = you feel bigger (the world looks smaller).");
     int orientation = sv->FullOrientation() ? 1 : 0;
     if (ImGui::Combo("Camera orientation", &orientation, "Yaw only (level horizon)\0Full (follow game pitch/roll)\0")) {
       sv->SetFullOrientation(orientation == 1);

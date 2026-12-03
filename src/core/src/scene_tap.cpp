@@ -1,6 +1,8 @@
 #include "vrcore/scene_tap.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -48,12 +50,25 @@ bool g_uiEnabled = false;
 UiLayout g_uiLayout = UiLayout::LeftView;
 bool g_sceneDrawn = false;  // FullFrame: a scene draw went into the backbuffer this frame
 
-// Diagnostic: a pixel shader's float4 constants by name (CTAB), for the trace.
+// FullFrame UI pull-in (SetUiPullIn): UI draws whose centre is in the outer
+// third of the screen are moved inwards by this fraction of its width/height.
+std::atomic<float> g_pullX{0.0f}, g_pullY{0.0f};
+bool g_pullOffThisFrame = false;  // a full-screen UI draw (a menu) was seen
+struct VertexShaderTransform {
+  IDirect3DVertexShader9* shader = nullptr;  // identity only
+  int reg = -1;                              // first register of the "Transform" float4x4, -1 = none
+};
+std::vector<VertexShaderTransform> g_transforms;  // render thread
+std::vector<IDirect3DVertexShader9*> g_vbUiShaders;  // diagnostic: logged once (identity only)
+bool g_loggedPull = false;
+
+// A shader's float4 constants by name, from its constant table (CTAB).
 struct NamedConstant {
   std::string name;
   int reg = 0, count = 0;
 };
-std::vector<NamedConstant> PixelConstants(IDirect3DPixelShader9* shader) {
+template <typename Shader>
+std::vector<NamedConstant> ShaderConstants(Shader* shader) {
   std::vector<NamedConstant> out;
   UINT size = 0;
   if (FAILED(shader->GetFunction(nullptr, &size)) || size < 8 || size > (1u << 20)) return out;
@@ -93,6 +108,32 @@ std::vector<NamedConstant> PixelConstants(IDirect3DPixelShader9* shader) {
     i += 1 + length;
   }
   return out;
+}
+
+int TransformRegister(IDirect3DVertexShader9* shader) {
+  for (const auto& t : g_transforms) {
+    if (t.shader == shader) return t.reg;
+  }
+  VertexShaderTransform t;
+  t.shader = shader;
+  // The projection from UI pixels: "Transform" (simple elements: lines,
+  // tiles, text) or "ViewProjectionMatrix" (material tiles, e.g. UE3's).
+  std::string names, found;
+  for (const NamedConstant& c : ShaderConstants(shader)) {
+    names += " " + c.name;
+    if ((c.name == "Transform" || c.name == "ViewProjectionMatrix") && c.count >= 4 && t.reg < 0) {
+      t.reg = c.reg;
+      found = c.name;
+    }
+  }
+  g_transforms.push_back(t);
+  if (t.reg >= 0) {
+    VR_LOG_INFO("scene tap: UI vertex shader %p: %s (c%d)", static_cast<void*>(shader), found.c_str(), t.reg);
+  } else {
+    VR_LOG_INFO("scene tap: UI vertex shader %p: no projection matrix (UI pull-in skips it); constants:%s",
+                static_cast<void*>(shader), names.empty() ? " none" : names.c_str());
+  }
+  return t.reg;
 }
 
 IDirect3DSurface9* g_backbuffer = nullptr;  // identity only, refreshed per frame
@@ -226,7 +267,7 @@ void TraceDraw(IDirect3DDevice9* device, const char* kind, UINT count) {
   if (ps && !dumped && s_dumpedCount < 32 && TraceLine()) {
     s_dumped[s_dumpedCount++] = ps;
     std::string line;
-    for (const NamedConstant& c : PixelConstants(ps)) {
+    for (const NamedConstant& c : ShaderConstants(ps)) {
       float v[4 * 4]{};
       const int n = std::min(c.count, 4);
       if (n <= 0 || FAILED(device->GetPixelShaderConstantF(c.reg, v, n))) continue;
@@ -344,7 +385,10 @@ struct DrawScope {
   bool ui = false;  // this draw went to the UI target
   DWORD separate = 0, srcAlpha = 0, dstAlpha = 0;
 
-  explicit DrawScope(IDirect3DDevice9* d) : device(d) {
+  int pulledReg = -1;  // UI pull-in: vertex shader constants to restore
+  float savedTransform[16]{};
+
+  DrawScope(IDirect3DDevice9* d, const DrawCall& call) : device(d) {
     if (!g_enabled) return;
     if (g_watchNextDraw && g_uiLayout == UiLayout::LeftView) {
       RecordScene(device);
@@ -353,8 +397,17 @@ struct DrawScope {
     if (!(g_targetIsBackbuffer || g_uiRedirected)) return;
     if (g_uiLayout == UiLayout::LeftView && (!g_uiEnabled || !g_sceneIdentity)) return;
     IDirect3DBaseTexture9* stage0 = TextureAtStage0(device);
-    const bool sceneCopy = g_uiLayout == UiLayout::LeftView ? stage0 && stage0 == g_sceneIdentity
-                                                            : IsRenderTargetTexture(stage0);
+    // FullFrame: the scene arrives as opaque copies of a render target (e.g.
+    // the final post-process pass per view). UI may sample render targets too
+    // (e.g. HUD materials blurring the scene behind them), but blends.
+    bool sceneCopy;
+    if (g_uiLayout == UiLayout::LeftView) {
+      sceneCopy = stage0 && stage0 == g_sceneIdentity;
+    } else {
+      DWORD blend = FALSE;
+      device->GetRenderState(D3DRS_ALPHABLENDENABLE, &blend);
+      sceneCopy = !blend && IsRenderTargetTexture(stage0);
+    }
     if (stage0) stage0->Release();
     if (sceneCopy && g_uiLayout == UiLayout::FullFrame) g_sceneDrawn = true;
     if (!g_uiEnabled) return;
@@ -367,6 +420,7 @@ struct DrawScope {
     }
     if (!RedirectUi(device)) return;
     ui = true;
+    PullIn(call);
     using GetRenderState_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DRENDERSTATETYPE, DWORD*);
     using SetRenderState_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DRENDERSTATETYPE, DWORD);
     auto get = VFn<GetRenderState_t>(device, kGetRenderState);
@@ -384,7 +438,112 @@ struct DrawScope {
     blendPatched = true;
   }
 
+  // Moves a UI draw in the outer third of the screen inwards (see SetUiPullIn).
+  void PullIn(const DrawCall& call) {
+    const float px = g_pullX.load(std::memory_order_relaxed), py = g_pullY.load(std::memory_order_relaxed);
+    if ((px <= 0.0f && py <= 0.0f) || g_pullOffThisFrame || g_uiLayout != UiLayout::FullFrame) return;
+    // Client-memory draws only (the vertices are readable); position = first float4.
+    if (!call.vertices || call.stride < 16) {
+      // Diagnostic, once per vertex shader: UI drawn from vertex buffers isn't moved.
+      IDirect3DVertexShader9* vs = nullptr;
+      if (SUCCEEDED(device->GetVertexShader(&vs)) && vs) {
+        bool seen = false;
+        for (IDirect3DVertexShader9* v : g_vbUiShaders) seen = seen || v == vs;
+        if (!seen && g_vbUiShaders.size() < 32) {
+          g_vbUiShaders.push_back(vs);
+          std::string names;
+          for (const NamedConstant& c : ShaderConstants(vs)) names += " " + c.name;
+          VR_LOG_INFO("scene tap: UI draw from a vertex buffer (kind %d, %u primitives), vertex shader %p, not moved; "
+                      "constants:%s",
+                      static_cast<int>(call.kind), call.count, static_cast<void*>(vs),
+                      names.empty() ? " none" : names.c_str());
+        }
+        vs->Release();
+      }
+      return;
+    }
+    UINT first = 0, count = 0;
+    switch (call.kind) {
+      case DrawCall::Kind::IndexedPrimitiveUP:
+        first = call.minIndex;
+        count = call.numVertices;
+        break;
+      case DrawCall::Kind::PrimitiveUP:
+        count = call.type == D3DPT_TRIANGLELIST ? call.count * 3
+                : (call.type == D3DPT_TRIANGLESTRIP || call.type == D3DPT_TRIANGLEFAN) ? call.count + 2
+                                                                                       : 0;
+        break;
+      default:
+        return;
+    }
+    if (count == 0 || count > 65536) return;
+    IDirect3DVertexShader9* vs = nullptr;
+    if (FAILED(device->GetVertexShader(&vs)) || !vs) return;
+    const int reg = TransformRegister(vs);
+    vs->Release();
+    if (reg < 0 || FAILED(device->GetVertexShaderConstantF(reg, savedTransform, 4))) return;
+    const float* m = savedTransform;
+    // Which way the registers are used, from the values (engines upload
+    // matrices transposed, e.g. UE3): a projection's w doesn't depend on x or y.
+    const bool rows = std::fabs(m[3]) + std::fabs(m[7]) <= std::fabs(m[12]) + std::fabs(m[13]);
+    const auto project = [&](float x, float y, float& nx, float& ny) {
+      float out[4];
+      for (int j = 0; j < 4; ++j) {
+        out[j] = rows ? x * m[j] + y * m[4 + j] + m[12 + j]  // z = 0, w = 1
+                      : x * m[j * 4] + y * m[j * 4 + 1] + m[j * 4 + 3];
+      }
+      if (std::fabs(out[3]) < 1e-6f) return false;
+      nx = out[0] / out[3];
+      ny = out[1] / out[3];
+      return true;
+    };
+    // Screen-space bounds of the draw's vertices (NDC).
+    const auto* base = static_cast<const uint8_t*>(call.vertices) + static_cast<size_t>(first) * call.stride;
+    float minX = 1e30f, minY = 1e30f, maxX = -1e30f, maxY = -1e30f;
+    for (UINT i = 0; i < count; ++i) {
+      float p[2];
+      std::memcpy(p, base + static_cast<size_t>(i) * call.stride, sizeof(p));
+      float nx, ny;
+      if (!project(p[0], p[1], nx, ny)) return;
+      minX = std::min(minX, nx);
+      maxX = std::max(maxX, nx);
+      minY = std::min(minY, ny);
+      maxY = std::max(maxY, ny);
+    }
+    // A draw covering most of the screen is a menu's backdrop: menus keep their layout (rest of the frame).
+    if ((maxX - minX) * (maxY - minY) > 0.5f * 4.0f) {
+      g_pullOffThisFrame = true;
+      return;
+    }
+    const float cx = 0.5f * (minX + maxX), cy = 0.5f * (minY + maxY);
+    // NDC: the screen is 2 wide; up is +y.
+    const float dx = cx < -1.0f / 3.0f ? 2.0f * px : cx > 1.0f / 3.0f ? -2.0f * px : 0.0f;
+    const float dy = cy > 1.0f / 3.0f ? -2.0f * py : cy < -1.0f / 3.0f ? 2.0f * py : 0.0f;
+    if (dx == 0.0f && dy == 0.0f) return;
+    // Clip-space translation: x' = x + dx * w, y' = y + dy * w.
+    float moved[16];
+    std::memcpy(moved, m, sizeof(moved));
+    if (rows) {
+      for (int i = 0; i < 4; ++i) {
+        moved[i * 4 + 0] += dx * m[i * 4 + 3];
+        moved[i * 4 + 1] += dy * m[i * 4 + 3];
+      }
+    } else {
+      for (int i = 0; i < 4; ++i) {
+        moved[0 + i] += dx * m[12 + i];
+        moved[4 + i] += dy * m[12 + i];
+      }
+    }
+    if (!g_loggedPull) {
+      g_loggedPull = true;
+      VR_LOG_INFO("scene tap: UI pull-in active (%.0f%% x %.0f%% of the screen), first moved draw at %.2f,%.2f",
+                  px * 100.0f, py * 100.0f, cx, cy);
+    }
+    if (SUCCEEDED(device->SetVertexShaderConstantF(reg, moved, 4))) pulledReg = reg;
+  }
+
   ~DrawScope() {
+    if (pulledReg >= 0) device->SetVertexShaderConstantF(pulledReg, savedTransform, 4);
     if (!blendPatched) return;
     using SetRenderState_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DRENDERSTATETYPE, DWORD);
     auto set = VFn<SetRenderState_t>(device, kSetRenderState);
@@ -447,7 +606,7 @@ HRESULT Dispatch(IDirect3DDevice9* device, const DrawCall& call, Draw&& draw) {
     static const char* const kKinds[] = {"DP", "DIP", "DPUP", "DIPUP"};
     TraceDraw(device, kKinds[static_cast<int>(call.kind)], call.count);
   }
-  DrawScope scope(device);
+  DrawScope scope(device, call);
   if (g_observer && Notify(device, scope, call)) return D3D_OK;
   const HRESULT hr = draw();
   if (scope.ui && g_uiMirror) MirrorUi(device, scope, call);
@@ -527,6 +686,12 @@ HRESULT DrawPrimitiveUPDirect(IDirect3DDevice9* device, D3DPRIMITIVETYPE type, U
   return g_origDrawPrimitiveUP(device, type, count, vertices, stride);
 }
 void EnableUiRedirect(bool enable) { g_uiEnabled = enable; }
+void SetUiPullIn(float fractionX, float fractionY) {
+  g_pullX = std::clamp(fractionX, 0.0f, 0.3f);
+  g_pullY = std::clamp(fractionY, 0.0f, 0.3f);
+}
+float UiPullInX() { return g_pullX; }
+float UiPullInY() { return g_pullY; }
 void TraceFrames(int frames) { g_traceFrames = frames; }
 void SetUiLayout(UiLayout layout) { g_uiLayout = layout; }
 bool SceneDrawnThisFrame() { return g_sceneDrawn; }
@@ -598,10 +763,13 @@ void EndFrame() {
   g_uiRedirected = false;
   g_uiDrawnThisFrame = false;
   g_sceneDrawn = false;
+  g_pullOffThisFrame = false;
   g_backbufferKnown = false;  // the backbuffer surface may change after Reset
 }
 
 void ReleaseDeviceResources() {
+  g_transforms.clear();  // shaders may be recreated after a Reset
+  g_vbUiShaders.clear();
   if (g_uiSurface) g_uiSurface->Release();
   if (g_ui) g_ui->Release();
   g_uiSurface = nullptr;
