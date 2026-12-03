@@ -16,6 +16,7 @@ add_library(vrcore OBJECT
   src/menu.cpp
   src/process.cpp
   src/scene_tap.cpp
+  src/ue3/free_cam.cpp
   src/ue3/reflection.cpp
   src/ue3/render_size.cpp
   src/ue3/space.cpp

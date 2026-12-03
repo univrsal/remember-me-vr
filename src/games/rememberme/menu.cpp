@@ -1,6 +1,6 @@
 #include "menu.h"
 
-#include "free_cam.h"
+#include "vrcore/ue3_free_cam.h"
 #include "hide_actors.h"
 #include "imgui.h"
 #include "mirror.h"
@@ -20,7 +20,7 @@ using vrcore::menu::Help;
 Targets g_targets;
 
 void Save(const vrcore::Config& config) {
-  free_cam::Save(config);
+  vrcore::ue3::free_cam::Save(config);
   hide_actors::Save(config);
   mouse_unlock::Save(config);
   config.SetBool("Visibility", "HideSensen", sensen_stereo::Hidden());
@@ -32,21 +32,7 @@ void Save(const vrcore::Config& config) {
 }
 
 void CameraTab() {
-  bool freeCam = free_cam::Active();
-  if (ImGui::Checkbox("Free camera", &freeCam)) {
-    free_cam::SetActive(freeCam);
-    if (freeCam) vrcore::input_capture::SetMenuOpen(false);  // straight into flying
-  }
-  Help("Fly the view while the game keeps running (the player gets no input).\n"
-       "WASD/E/Q + mouse, or sticks + triggers; RB/Shift fast, LB/Ctrl slow.");
-  auto& f = free_cam::Tunables();
-  ImGui::SliderFloat("Speed (uu/s)", &f.speed, 50.0f, 3000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
-  ImGui::SliderFloat("Fast multiplier", &f.fastMultiplier, 1.0f, 10.0f, "%.1f");
-  ImGui::SliderFloat("Slow multiplier", &f.slowMultiplier, 0.05f, 1.0f, "%.2f");
-  ImGui::SliderFloat("Stick look speed (deg/s)", &f.lookSpeed, 30.0f, 360.0f, "%.0f");
-  ImGui::SliderFloat("Mouse sensitivity", &f.mouseSensitivity, 0.01f, 1.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-  ImGui::Checkbox("Invert mouse Y", &f.invertMouseY);
-  ImGui::SliderFloat("Stick deadzone", &f.deadzone, 0.0f, 0.9f, "%.2f");
+  vrcore::ue3::free_cam::MenuControls();
 }
 
 void VisibilityTab() {

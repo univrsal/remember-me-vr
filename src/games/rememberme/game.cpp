@@ -6,7 +6,7 @@
 #include "device_state_hooks.h"
 #include "draw_fixes.h"
 #include "engine.h"
-#include "free_cam.h"
+#include "vrcore/ue3_free_cam.h"
 #include "hide_actors.h"
 #include "menu.h"
 #include "mirror.h"
@@ -77,7 +77,7 @@ class RememberMe final : public vrcore::Game {
     disableMotionBlur_ = config.GetBool("VR", "DisableMotionBlur", true);
     sceneViews_.Configure(config, vrEnabled_ ? &compositor_ : nullptr);
     // Before the gamepad hook: the free camera needs it too.
-    rm::free_cam::Configure(config);
+    vrcore::ue3::free_cam::Configure(config);
     // [FreeCam]: the toggle used to be the free camera's (ToggleKey / PadToggle).
     vrcore::input_capture::Configure(config, {.legacySection = "FreeCam"});
     vrcore::input_capture::SetNameLookup(&NameOf);

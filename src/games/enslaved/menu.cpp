@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "imgui.h"
+#include "vrcore/ue3_free_cam.h"
 #include "vrcore/ue3_render_size.h"
 #include "scene_view_hooks.h"
 #include "vrcore/menu.h"
@@ -21,6 +22,7 @@ void Save(const vrcore::Config& config) {
   scene_views::Save(config);
   vrcore::render_size::Save(config);
   window::Save(config);
+  vrcore::ue3::free_cam::Save(config);
 }
 
 void VrTab() {
@@ -73,6 +75,13 @@ void RenderingTab() {
   Help("The headset sets the pace; with vsync the monitor's refresh rate (e.g. 60 Hz) would cap it.");
 }
 
+void CameraTab() {
+  ImGui::BeginDisabled(!scene_views::Installed());
+  vrcore::ue3::free_cam::MenuControls();
+  ImGui::EndDisabled();
+  if (!scene_views::Installed()) ImGui::TextDisabled("(needs the scene view hooks: unknown game build)");
+}
+
 void StereoTestTab() {
   ImGui::BeginDisabled(!scene_views::Installed());
   bool sbs = scene_views::Settings().SideBySide();
@@ -94,7 +103,7 @@ void Configure(const vrcore::Config& config, vrcore::Compositor* compositor) {
   vrcore::menu::Options options;
   options.title = "Enslaved VR";
   options.compositor = compositor;
-  options.tabs = {{"VR", VrTab}, {"Rendering", RenderingTab}, {"Stereo test", StereoTestTab}};
+  options.tabs = {{"VR", VrTab}, {"Camera", CameraTab}, {"Rendering", RenderingTab}, {"Stereo test", StereoTestTab}};
   options.save = &Save;
   options.cursorSpeed = 3.3f;
   // The backbuffer is the VR render size, far larger than the window: scaled to fit.

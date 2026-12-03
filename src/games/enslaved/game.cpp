@@ -22,6 +22,7 @@
 #include "vrcore/process.h"
 #include "vrcore/scene_tap.h"
 #include "vrcore/ue3.h"
+#include "vrcore/ue3_free_cam.h"
 #include "vrcore/ue3_render_size.h"
 #include "menu.h"
 #include "render_size.h"
@@ -48,6 +49,7 @@ class Enslaved final : public vrcore::Game {
     ens::window::Configure(config);
     ens::window::Install(knownBuild);
     ConfigureVr(config);
+    vrcore::ue3::free_cam::Configure(config);
     instance_ = this;
     // The config menu (F6): reads the pad and the game's keyboard/mouse input
     // while it's open (input hooks: scene_views, once the viewport exists).

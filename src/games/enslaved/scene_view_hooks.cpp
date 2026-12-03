@@ -14,6 +14,7 @@
 #include "vrcore/math.h"
 #include "vrcore/memory.h"
 #include "vrcore/process.h"
+#include "vrcore/ue3_free_cam.h"
 #include "vrcore/ue3_space.h"
 #include "vrcore/ue3_stereo.h"
 
@@ -124,6 +125,12 @@ struct StereoCall {
 };
 StereoCall g_stereo;
 
+// Free camera (game thread): applied to the view points of the main call.
+bool g_inMainCall = false;
+bool g_vrFrame = false;
+bool g_haveHead = false;
+vrcore::ue3::Rot g_head{};  // the last VR eye's world rotation (free camera: move where the head looks)
+
 // VR: eye poses and FOVs from the compositor (game thread).
 vrcore::Compositor* g_compositor = nullptr;
 bool g_lastVr = false;
@@ -189,6 +196,16 @@ void Summary() {
 
 void __fastcall HookGetPlayerViewPoint(void* controller, void*, FVector* loc, FRotator* rot) {
   g_origGetPlayerViewPoint(controller, loc, rot);
+  // The free camera replaces the game camera for the rendered views only
+  // (before the eye offsets; the stereo pair then shares it like the game's).
+  if (g_inMainCall && loc && rot && vrcore::ue3::free_cam::Active()) {
+    vrcore::ue3::Vec freeLoc{loc->x, loc->y, loc->z};
+    vrcore::ue3::Rot freeRot{rot->pitch, rot->yaw, rot->roll};
+    if (vrcore::ue3::free_cam::Apply(freeLoc, freeRot, g_vrFrame)) {
+      *loc = {freeLoc.x, freeLoc.y, freeLoc.z};
+      *rot = {freeRot.pitch, freeRot.yaw, freeRot.roll};
+    }
+  }
   if (g_stereo.active && loc && rot) {
     if (!g_stereo.haveViewPoint) {
       g_stereo.loc = *loc;
@@ -203,6 +220,10 @@ void __fastcall HookGetPlayerViewPoint(void* controller, void*, FVector* loc, FR
     vrcore::ue3::ApplyEyeView(g_stereo.eye, g_settings, eyeLoc, eyeRot);
     *loc = {eyeLoc.x, eyeLoc.y, eyeLoc.z};
     *rot = {eyeRot.pitch, eyeRot.yaw, eyeRot.roll};
+    if (g_stereo.eye.vr) {
+      g_head = eyeRot;
+      g_haveHead = true;
+    }
   }
   if (g_depth > 0 && g_logThis && loc && rot) {
     ++g_viewPointCalls;
@@ -376,6 +397,13 @@ void* __fastcall HookCalcSceneView(void* localPlayer, void*, void* family, FVect
                 ReadAt<float>(camera, kCameraConstrainedAspect), debugCamera ? "; debug camera active" : "");
   }
 
+  // Once per rendered frame: free camera movement.
+  if (mainCall) {
+    g_vrFrame = vr;
+    vrcore::ue3::free_cam::Update(vr, vr && g_haveHead ? &g_head : nullptr);
+  }
+
+  g_inMainCall = mainCall;
   ++g_depth;
   const int viewPointBefore = g_viewPointCalls;
   const int projectionBefore = g_projectionCalls;
@@ -389,6 +417,7 @@ void* __fastcall HookCalcSceneView(void* localPlayer, void*, void* family, FVect
     ++g_vrFrames;
   }
   --g_depth;
+  g_inMainCall = false;
 
   if (view && caller) ++caller->views;
   if (g_logThis) {

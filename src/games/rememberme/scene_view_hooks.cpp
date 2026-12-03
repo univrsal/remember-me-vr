@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "engine.h"
-#include "free_cam.h"
+#include "vrcore/ue3_free_cam.h"
 #include "hide_actors.h"
 #include "vrcore/input_capture.h"
 #include "mouse_unlock.h"
@@ -27,6 +27,7 @@ namespace {
 
 enum class RightEyeViewState { Own, Shared, None };
 using vrcore::ue3::Rot;
+namespace free_cam = vrcore::ue3::free_cam;
 
 // Per-eye overrides, active only while our own CalcSceneView calls run (game thread).
 struct EyeOverride {
@@ -73,7 +74,7 @@ struct State {
   // The last VR frame's left-eye world rotation (free camera: move where the head looks).
   bool haveHead = false;
   bool vrFrame = false;  // the current main CalcSceneView renders the headset's eyes
-  FRotator head{};
+  Rot head{};
 
   // Render mono while one of these controller bools is set (loading screens,
   // menus).
@@ -158,9 +159,15 @@ void __fastcall HookGetPlayerViewPoint(void* controller, void* /*edx*/, FVector*
       *rotation = g.sharedRotation;
     }
   }
-  if (g.inCalcSceneView > 0 && !g.gameCameraCall && free_cam::Apply(location, rotation, g.vrFrame)) {
-    g.lookAtRotation = {rotation->pitch, rotation->yaw, rotation->roll};
-    g.haveLookAtRotation = true;
+  if (g.inCalcSceneView > 0 && !g.gameCameraCall) {
+    vrcore::ue3::Vec loc{location->x, location->y, location->z};
+    Rot rot{rotation->pitch, rotation->yaw, rotation->roll};
+    if (free_cam::Apply(loc, rot, g.vrFrame)) {
+      *location = {loc.x, loc.y, loc.z};
+      *rotation = {rot.pitch, rot.yaw, rot.roll};
+      g.lookAtRotation = rot;
+      g.haveLookAtRotation = true;
+    }
   }
   if (!g.eye.active) return;
   vrcore::ue3::Vec loc{location->x, location->y, location->z};

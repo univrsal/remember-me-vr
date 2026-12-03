@@ -1,4 +1,4 @@
-#include "free_cam.h"
+#include "vrcore/ue3_free_cam.h"
 
 #include <windows.h>
 #include <xinput.h>
@@ -7,13 +7,15 @@
 #include <atomic>
 #include <cmath>
 
+#include "imgui.h"
 #include "vrcore/input_capture.h"
 #include "vrcore/gamepad.h"
 #include "vrcore/log.h"
 #include "vrcore/math.h"
+#include "vrcore/menu.h"
 #include "vrcore/ue3_space.h"
 
-namespace rm::free_cam {
+namespace vrcore::ue3::free_cam {
 namespace {
 
 using vrcore::math::kDegToRad;
@@ -25,7 +27,7 @@ std::atomic<bool> g_restart{false};  // take the game camera's pose on the next 
 
 // Free camera pose (game thread only).
 bool g_initialized = false;
-FVector g_pos{};
+Vec g_pos{};
 float g_yaw = 0.0f, g_pitch = 0.0f;  // degrees
 LARGE_INTEGER g_lastTick{};
 
@@ -79,7 +81,7 @@ void SetActive(bool active) {
   VR_LOG_INFO("free camera %s", active ? "ON" : "OFF");
 }
 
-void Update(bool vr, const FRotator* head) {
+void Update(bool vr, const Rot* head) {
   LARGE_INTEGER now, freq;
   QueryPerformanceCounter(&now);
   QueryPerformanceFrequency(&freq);
@@ -129,27 +131,44 @@ void Update(bool vr, const FRotator* head) {
     pitch = Normalize(head->pitch) * kDegToRad;
   }
   const float step = speed * dt;
-  const vrcore::ue3::Basis basis = vrcore::ue3::RotatorBasis(pitch, yaw, 0.0f);  // roll 0: right stays level
+  const Basis basis = RotatorBasis(pitch, yaw, 0.0f);  // roll 0: right stays level
   g_pos.x += (basis.f.x * my + basis.r.x * mx) * step;
   g_pos.y += (basis.f.y * my + basis.r.y * mx) * step;
   g_pos.z += (basis.f.z * my + mz) * step;
 }
 
-bool Apply(FVector* location, FRotator* rotation, bool vr) {
+bool Apply(Vec& location, Rot& rotation, bool vr) {
   if (!g_active.load(std::memory_order_relaxed)) return false;
   if (g_restart.exchange(false) || !g_initialized) {
     g_initialized = true;
-    g_pos = *location;
-    g_yaw = Normalize(rotation->yaw);
-    g_pitch = vr ? 0.0f : std::clamp(Normalize(rotation->pitch), -89.0f, 89.0f);
+    g_pos = location;
+    g_yaw = Normalize(rotation.yaw);
+    g_pitch = vr ? 0.0f : std::clamp(Normalize(rotation.pitch), -89.0f, 89.0f);
     VR_LOG_INFO("free camera starts at (%.0f, %.0f, %.0f), yaw %.1f, pitch %.1f", g_pos.x, g_pos.y, g_pos.z, g_yaw,
                 g_pitch);
   }
-  *location = g_pos;
-  rotation->pitch = static_cast<int32_t>(std::lround(g_pitch * kDegToUnits));
-  rotation->yaw = static_cast<int32_t>(std::lround(g_yaw * kDegToUnits));
-  rotation->roll = 0;
+  location = g_pos;
+  rotation.pitch = static_cast<int32_t>(std::lround(g_pitch * kDegToUnits));
+  rotation.yaw = static_cast<int32_t>(std::lround(g_yaw * kDegToUnits));
+  rotation.roll = 0;
   return true;
 }
 
-}  // namespace rm::free_cam
+void MenuControls() {
+  bool freeCam = Active();
+  if (ImGui::Checkbox("Free camera", &freeCam)) {
+    SetActive(freeCam);
+    if (freeCam) vrcore::input_capture::SetMenuOpen(false);  // straight into flying
+  }
+  vrcore::menu::Help("Fly the view while the game keeps running (the player gets no input).\n"
+                     "WASD/E/Q + mouse, or sticks + triggers; RB/Shift fast, LB/Ctrl slow.");
+  ImGui::SliderFloat("Speed (uu/s)", &s.speed, 50.0f, 3000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+  ImGui::SliderFloat("Fast multiplier", &s.fastMultiplier, 1.0f, 10.0f, "%.1f");
+  ImGui::SliderFloat("Slow multiplier", &s.slowMultiplier, 0.05f, 1.0f, "%.2f");
+  ImGui::SliderFloat("Stick look speed (deg/s)", &s.lookSpeed, 30.0f, 360.0f, "%.0f");
+  ImGui::SliderFloat("Mouse sensitivity", &s.mouseSensitivity, 0.01f, 1.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+  ImGui::Checkbox("Invert mouse Y", &s.invertMouseY);
+  ImGui::SliderFloat("Stick deadzone", &s.deadzone, 0.0f, 0.9f, "%.2f");
+}
+
+}  // namespace vrcore::ue3::free_cam

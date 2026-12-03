@@ -25,6 +25,7 @@ src/
       ue3.h                   UE3 reflection (GNames/GObjects, types, dumps)
       ue3_space.h ue3_stereo.h  OpenXR <-> UE3 conversions; stereo view settings and eye view point
       ue3_render_size.h       UE3 render size independent of the window (games add their resize hook)
+      ue3_free_cam.h          free camera for a UE3 game (games call it from their view hooks)
     src/                    DllMain, D3D9 hooks (Direct3DCreate9 -> CreateDevice -> Present/Reset),
                             OpenXR (xr/), UE3 reflection and space conversions (ue3/)
     proxy/<dll>/            proxy DLL implementations (forwarding exports + .def)
