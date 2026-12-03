@@ -6,4 +6,3 @@ vrcore_add_mod(EnslavedVR
 add_custom_command(TARGET EnslavedVR POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           ${CMAKE_CURRENT_SOURCE_DIR}/EnslavedVR.ini $<TARGET_FILE_DIR:EnslavedVR>/EnslavedVR.ini)
-target_link_libraries(EnslavedVR PRIVATE imgui)

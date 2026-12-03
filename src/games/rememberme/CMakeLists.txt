@@ -6,4 +6,3 @@ vrcore_add_mod(RememberMeVR
 add_custom_command(TARGET RememberMeVR POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           ${CMAKE_CURRENT_SOURCE_DIR}/RememberMeVR.ini $<TARGET_FILE_DIR:RememberMeVR>/RememberMeVR.ini)
-target_link_libraries(RememberMeVR PRIVATE imgui)

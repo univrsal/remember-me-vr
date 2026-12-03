@@ -13,6 +13,7 @@ add_library(vrcore OBJECT
   src/log.cpp
   src/math.cpp
   src/memory.cpp
+  src/menu.cpp
   src/process.cpp
   src/scene_tap.cpp
   src/ue3/reflection.cpp
@@ -27,7 +28,7 @@ add_library(vrcore OBJECT
   src/xr/xr_input.cpp)
 
 target_include_directories(vrcore PUBLIC include)
-target_link_libraries(vrcore PUBLIC minhook vulkan_headers openxr_headers)
+target_link_libraries(vrcore PUBLIC minhook vulkan_headers openxr_headers imgui)
 target_compile_definitions(vrcore PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
 # -Wno-missing-field-initializers: `VkFoo foo{VK_STRUCTURE_TYPE_FOO}` zero-fills the rest by design.
 target_compile_options(vrcore PUBLIC -Wall -Wextra -Wno-missing-field-initializers)

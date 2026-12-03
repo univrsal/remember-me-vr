@@ -17,6 +17,7 @@
 #include "vrcore/hot_reload.h"
 #include "vrcore/input_capture.h"
 #include "vrcore/log.h"
+#include "vrcore/menu.h"
 #include "vrcore/process.h"
 #include "vrcore/scene_tap.h"
 #include "vrcore/ue3.h"
@@ -28,7 +29,7 @@
 namespace {
 
 namespace input_capture = vrcore::input_capture;
-namespace menu = ens::menu;
+namespace menu = vrcore::menu;
 namespace gamepad = vrcore::gamepad;
 
 // PE file-header timestamp (IMAGE_FILE_HEADER::TimeDateStamp) of the Steam build
@@ -59,7 +60,7 @@ class Enslaved final : public vrcore::Game {
     inputOptions.inputAxisSlot = 0x18;
     input_capture::Configure(config, inputOptions);
     input_capture::SetNameLookup(&NameOf);
-    menu::Configure(config, {config, vrEnabled_ && vrStereo_ ? &compositor_ : nullptr});
+    ens::menu::Configure(config, vrEnabled_ && vrStereo_ ? &compositor_ : nullptr);
     // View setup: VR stereo, the flat side-by-side test, logging.
     ens::scene_views::Configure(config, vrEnabled_ && vrStereo_ ? &compositor_ : nullptr);
     ens::scene_views::Install(knownBuild);

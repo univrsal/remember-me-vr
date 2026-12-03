@@ -22,6 +22,7 @@
 #include "vrcore/gamepad.h"
 #include "vrcore/input_capture.h"
 #include "vrcore/log.h"
+#include "vrcore/menu.h"
 #include "vrcore/memory.h"
 #include "vrcore/process.h"
 #include "vrcore/scene_tap.h"
@@ -95,7 +96,7 @@ class RememberMe final : public vrcore::Game {
     rm::draw_fixes::Configure(config);
     rm::hide_actors::Configure(config);
     rm::mouse_unlock::Configure(config);
-    rm::menu::Configure(config, {config, vrEnabled_ ? &compositor_ : nullptr, &sceneViews_, &disableMotionBlur_});
+    rm::menu::Configure(config, {vrEnabled_ ? &compositor_ : nullptr, &sceneViews_, &disableMotionBlur_});
     deviceState_.fixDneResolution = config.GetBool("Stereo", "FixDNEResolution", true);
     VR_LOG_INFO("VR %s: mode %s, screen fallback %.1f m wide at %.1f m, recenter key 0x%02x",
                 vrEnabled_ ? "on" : "off", vr.mode == vrcore::Compositor::Mode::Stereo ? "stereo" : "screen",
@@ -175,7 +176,7 @@ class RememberMe final : public vrcore::Game {
   void OnBeforeReset(IDirect3DDevice9*) override {
     compositor_.OnDeviceChanged();
     rm::mirror::ReleaseDeviceResources();
-    rm::menu::ReleaseDeviceResources();
+    vrcore::menu::ReleaseDeviceResources();
   }
 
   void OnPresent(IDirect3DDevice9* device) override {
@@ -200,7 +201,7 @@ class RememberMe final : public vrcore::Game {
     // Config menu (if open): rendered before the compositor, which shows it on
     // its own panel, and drawn into the window after the mirror.
     vrcore::input_capture::Poll();
-    IDirect3DTexture9* menu = rm::menu::Render(device);
+    IDirect3DTexture9* menu = vrcore::menu::Render(device);
     if (vrEnabled_) {
       IDirect3DTexture9* scene = vrcore::scene_tap::Take();
       IDirect3DTexture9* ui = vrcore::scene_tap::TakeUi();
@@ -211,7 +212,7 @@ class RememberMe final : public vrcore::Game {
       // After the compositor copied the eyes (possibly from the backbuffer).
       rm::mirror::OnPresent(device, stereoFrame && compositor_.StereoActive());
     }
-    rm::menu::DrawToWindow(device);
+    vrcore::menu::DrawToWindow(device);
     ++frames_;
     if (presentLogInterval_ > 0 && frames_ % static_cast<uint64_t>(presentLogInterval_) == 0) {
       VR_LOG_DEBUG("present #%" PRIu64, frames_);
@@ -224,7 +225,7 @@ class RememberMe final : public vrcore::Game {
     if (device) {
       compositor_.Shutdown(device);
       rm::mirror::ReleaseDeviceResources();
-      rm::menu::Shutdown();
+      vrcore::menu::Shutdown();
     }
     // The next generation forces it off again if it should be.
     if (engineHooksInstalled_ && motionBlurForced_) {
