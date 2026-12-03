@@ -1,8 +1,10 @@
-Enslaved VR mod (early development)
-===================================
+Enslaved VR mod
+===============
 
-Not playable in VR yet. This build starts the game in a window of a set
-size and maps the engine's objects for development.
+VR mod for Enslaved: Odyssey to the West Premium Edition (Steam). Early,
+but playable: stereo rendering and head tracking, the HUD and menus on a
+floating panel, a config menu (F6). No VR controller input yet: use a
+gamepad or mouse and keyboard.
 
 Install
 -------
@@ -12,16 +14,32 @@ Install
      Binaries/Win32/dinput8.dll
      Binaries/Win32/EnslavedVR.ini
 
+2. Start SteamVR (or another OpenXR runtime) before the game.
+
 Linux (Proton):
   - Set the game's Steam launch options to
 
       WINEDLLOVERRIDES="dinput8=n,b" %command%
 
-Window size
------------
-The game itself only runs fullscreen. With [Window] Windowed=1 in
-EnslavedVR.ini it runs in a window of Width x Height (default 1280x720)
-instead; Windowed=0 leaves it fullscreen.
+  - 32-bit games need a one-time OpenXR runtime manifest; see
+    meta/docs/installing-linux.md in the repository (link below).
+
+Windows:
+  - Put DXVK's 32-bit d3d9.dll (https://github.com/doitsujin/dxvk/releases)
+    next to Binaries/Win32/Enslaved.exe.
+
+Hotkeys
+-------
+F6   config menu (also both stick clicks on a gamepad)
+F8   recenter the view
+F10  flat side-by-side test (no headset; development)
+
+Window and mouse
+----------------
+The game itself only runs fullscreen. The mod runs it in a window of
+[Window] Width x Height (default 1280x720); in VR the game renders at the
+headset's resolution whatever the window size. While the window has focus
+the mouse is locked to it ([Window] LockMouse).
 
 Files
 -----
