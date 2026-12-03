@@ -1,10 +1,10 @@
 Enslaved VR mod
 ===============
 
-VR mod for Enslaved: Odyssey to the West Premium Edition (Steam). Early,
-but playable: stereo rendering and head tracking, the HUD and menus on a
-floating panel, VR controllers as the game's gamepad, a free camera and a
-config menu (F6). A gamepad or mouse and keyboard work as well.
+VR mod for Enslaved: Odyssey to the West Premium Edition (Steam). Sstereo
+rendering and head tracking, the HUD and menus on a floating panel, VR
+controllers as the game's gamepad, a free camera and a config menu (F6). A
+gamepad or mouse and keyboard work as well.
 
 Install
 -------
@@ -50,4 +50,4 @@ Uninstall
 ---------
 Delete Binaries/Win32/dinput8.dll, EnslavedVR.ini and EnslavedVR.log.
 
-More documentation: https://github.com/univrsal/remember-me-vr
+More documentation: https://github.com/univrsal/ue3-vr

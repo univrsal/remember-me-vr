@@ -57,4 +57,4 @@ Uninstall
 ---------
 Delete Binaries/Win32/dinput8.dll, RememberMeVR.ini and RememberMeVR.log.
 
-More documentation: https://github.com/univrsal/remember-me-vr
+More documentation: https://github.com/univrsal/ue3-vr

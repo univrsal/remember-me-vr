@@ -1,6 +1,6 @@
 # Enslaved VR
 
-VR mod for Enslaved: Odyssey to the West Premium Edition (Ninja Theory, 2013), Steam app 245280. Early, but playable.
+VR mod for Enslaved: Odyssey to the West Premium Edition (Ninja Theory, 2013), Steam app 245280.
 
 ## Features
 
