@@ -306,7 +306,8 @@ void VrTab() {
   // Shown as how big the world looks (1 = 50 Unreal units per metre of head
   // movement); stored as units per metre, which works the other way round.
   float size = kWorldSizeReference / scene_views::WorldScale();
-  if (ImGui::SliderFloat("World size", &size, 0.05f, 20.0f, "%.2fx", ImGuiSliderFlags_Logarithmic)) {
+  // Beyond ~5x the eyes are so close (in game units) that the image only gets flatter, not bigger.
+  if (ImGui::SliderFloat("World size", &size, 0.05f, 5.0f, "%.2fx", ImGuiSliderFlags_Logarithmic)) {
     scene_views::SetWorldScale(kWorldSizeReference / size);
   }
   Help("How big the world looks around you: larger = the world is bigger (you feel smaller).\n"

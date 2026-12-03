@@ -111,6 +111,11 @@ RM's `scene_view_hooks.cpp` mixes the generic stereo logic with RM-only parts (S
 
 The game sometimes re-applies its viewport's size to its window (a windowed `Resize` at the render size); the window hook keeps `[Window] Width × Height` then.
 
+## Mouse (`src/games/enslaved/window.cpp`)
+
+- `FWindowsViewport::UpdateMouseLock` (`0x01588BD0`, vtable slot after `Resize`): `ClipCursor` while in the foreground only if fullscreen (`FViewport` vtable `+0x54`) or, windowed, a capture flag (`+0x490`) is set; called only on some events. `CaptureMouse` is `0x01588AD0`. `Resize` hides the OS cursor (`ShowCursor` loop) only on the fullscreen path.
+- The DirectInput mouse (`*0x0246C468`) is **non-exclusive** (cooperative level 6) in both modes (`0x015882A4`, `0x0158D508`). Under Wine its motion then follows the cursor and stops at an edge; `[Window] LockMouse` sets Wine's `HKCU\Software\Wine\AppDefaults\Enslaved.exe\DirectInput` `MouseWarpOverride=force` (read at device creation, i.e. the next start), confines the cursor every frame and hides it.
+
 ## UI
 
 - The UI (UE3 Canvas: HUD, hints, subtitles, pause menu) is drawn once over the full backbuffer after the scene (one post-process draw per view, sampling the HDR scene colour). vrcore's scene tap redirects it to the VR UI panel (`UiLayout::FullFrame`).

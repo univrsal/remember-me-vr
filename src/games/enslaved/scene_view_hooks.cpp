@@ -443,7 +443,7 @@ bool Hook(const char* name, uint32_t va, Detour detour, Fn* original) {
 void Configure(const vrcore::Config& config, vrcore::Compositor* compositor) {
   g_compositor = compositor;
   const float scale = config.GetFloat("VR", "WorldScale", g_unitsPerMeter);
-  if (scale >= 2.5f && scale <= 1000.0f) g_unitsPerMeter = scale;
+  if (scale >= 10.0f && scale <= 1000.0f) g_unitsPerMeter = scale;
   g_base = config.GetString("VR", "CameraOrientation", "yaw") == "full" ? vrcore::ue3::BaseOrientation::Full
                                                                        : vrcore::ue3::BaseOrientation::YawOnly;
   g_enabled = config.GetBool("Stereo", "EngineHooks", true);
@@ -501,7 +501,7 @@ int ToggleKey() { return g_installed ? g_toggleKey : 0; }
 
 bool Installed() { return g_installed; }
 float WorldScale() { return g_unitsPerMeter; }
-void SetWorldScale(float unitsPerMeter) { g_unitsPerMeter = std::clamp(unitsPerMeter, 2.5f, 1000.0f); }
+void SetWorldScale(float unitsPerMeter) { g_unitsPerMeter = std::clamp(unitsPerMeter, 10.0f, 1000.0f); }
 bool FullOrientation() { return g_base.load() == vrcore::ue3::BaseOrientation::Full; }
 void SetFullOrientation(bool full) {
   g_base = full ? vrcore::ue3::BaseOrientation::Full : vrcore::ue3::BaseOrientation::YawOnly;

@@ -19,10 +19,20 @@ namespace ens::window {
 // the configured size; windowed requests (e.g. dragging the window border) pass
 // through unchanged.
 //
+// [Window] LockMouse: as in fullscreen, the cursor is confined to the window
+// while it's in the foreground (FWindowsViewport::UpdateMouseLock 0x01588BD0
+// only does that in a window when a capture flag is set) and the OS cursor is
+// hidden after each windowed resize (the fullscreen path hides it). Under Wine
+// it also sets DirectInput's MouseWarpOverride=force for Enslaved.exe, so the
+// game's non-exclusive DirectInput mouse keeps getting motion at the edges.
+//
 // Call Configure and Install from Game::OnAttach: the viewport is created
 // during engine init, and the exe has no SteamStub, so its code is final then.
 void Configure(const vrcore::Config& config);
 void Install(bool knownBuild);
+// Once per frame (any thread): keeps the cursor confined while the game
+// window is in the foreground ([Window] LockMouse).
+void Tick();
 // The configured window size ([Window] Width x Height), false if the game's
 // own settings apply (Windowed=0).
 bool ConfiguredSize(uint32_t& width, uint32_t& height);

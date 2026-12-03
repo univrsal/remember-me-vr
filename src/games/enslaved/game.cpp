@@ -124,6 +124,7 @@ class Enslaved final : public vrcore::Game {
     }
     // Config menu: rendered before the compositor, which shows it on its own
     // panel, and drawn into the window afterwards.
+    ens::window::Tick();
     input_capture::Poll();
     IDirect3DTexture9* menuTexture = menu::Render(device);
     if (vrEnabled_) {
