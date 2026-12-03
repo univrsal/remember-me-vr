@@ -6,7 +6,7 @@ Sources:
 - Static analysis of `Enslaved.exe` (no SteamStub, so the file on disk is the code that runs; no Ghidra project yet). Found by following the `GetPlayerViewPoint` event name from its wide string to its thunk and the thunk's callers.
 - The mod's runtime discovery (`EnslavedVR_objects.txt`, `EnslavedVR_types.txt` in `Binaries/Win32`; F9 refreshes them).
 
-**Status:** `CalcSceneView`, the view-point thunk, `FPerspectiveMatrix` and the per-frame caller are confirmed in game by the logging hook (`src/games/enslaved/scene_view_probe.cpp`, 2026-12-03). The rest is static analysis.
+**Status:** `CalcSceneView`, the view-point thunk, `FPerspectiveMatrix` and the per-frame caller are confirmed in game by the logging hook (`src/games/enslaved/scene_view_hooks.cpp`, 2026-12-03). The rest is static analysis.
 
 VAs are at the preferred base `0x00400000`. Sections: `.text 0x00401000`, `.rdata 0x01A73000`, `.data 0x02312000`.
 
@@ -92,6 +92,13 @@ RM's `scene_view_hooks.cpp` mixes the generic stereo logic with RM-only parts (S
 - `FPerspectiveMatrix(0.7854, 1280, 720, 10)` at 1280×720: `HalfFOV` = 45° (FOV 90, horizontal), `Width`/`Height` = the view rect, `M00 = 1`, `M11 = 1.7778`, `M22 = 0.999`, `M23 = 1`, `M32 = −9.99`.
 - **The intro cutscene is not letterboxed by the engine:** `bConstrainAspectRatio` stayed off throughout (the second run logged every change of the view inputs). The shots use narrow, changing FOVs: half-FOV 6.4° to 50° (`Camera.DefaultFOV` stays 90), and small camera roll (about −2°). In VR the headset's FOV replaces them, so close-ups will look wider than intended.
 - `0x007CCFF9` (streaming view information) runs only during level loads, with its own family each call. Like RM's temporary families, it should get a mono view.
+
+## Side-by-side test (flat screen, 2026-12-03)
+
+`[Stereo] TestSideBySide` / F10 (`src/games/enslaved/scene_view_hooks.cpp`): the per-frame `CalcSceneView` adds two views to the family (left/right halves, the right one with its own `FSceneViewState` from `AllocateViewState`), the camera shifted ±3.2 uu along its level right axis.
+
+- **The 3D scene renders correctly in both views** (lighting, light shafts, fog, emissive effects, post-process), at the same frame rate as mono. Family views `0 -> 2`, two view-point and two projection calls per frame, right view never null.
+- **The 2D UI is drawn once over the full backbuffer**, independent of the views: tutorial hints span both halves, the pause menu keeps its full-screen layout. Unlike Remember Me, it is *not* laid out in View[0]'s rect. For VR this is the easy case (draw the UI once into its own panel), but `vrcore::scene_tap`'s UI redirect only triggers when the UI viewport covers the left half (RM's stereo signature), so it needs another trigger for Enslaved (e.g. the module telling it which frames are stereo).
 
 ## Open questions
 

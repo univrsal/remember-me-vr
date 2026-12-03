@@ -1,0 +1,36 @@
+#pragma once
+
+#include "vrcore/config.h"
+
+namespace ens::scene_views {
+
+// Hooks on the engine's per-player view setup (meta/docs/enslaved-engine-map.md):
+//  - ULocalPlayer::CalcSceneView (0x00984AB0): the per-frame call from
+//    UGameViewportClient::Draw can become a stereo pair; other callers
+//    (temporary families) always get one full view;
+//  - eventGetPlayerViewPoint (0x005D7930) inside it: the per-eye camera;
+//  - FPerspectiveMatrix (0x0096A370) inside it: logged for now.
+//
+// Side-by-side test ([Stereo] TestSideBySide, toggled with ToggleKey): both
+// eyes are added to the same view family, as the left and right halves of the
+// viewport, with the camera shifted by EyeSeparation along its level right
+// axis. The right eye gets its own FSceneViewState (AllocateViewState,
+// 0x00C84330). No VR yet.
+//
+// Logging ([Debug] LogSceneViews): the first calls and each new caller in
+// full, then calls per caller every SceneViewSummarySeconds with one
+// per-frame call sampled in full, and a per-frame call in full whenever what
+// the view depends on changes (controller, camera, letterboxing, FOV,
+// viewport rect, debug camera) or the test is toggled.
+//
+// Call Configure and Install from Game::OnAttach (no SteamStub: the code is
+// final, and the engine only calls these after init).
+void Configure(const vrcore::Config& config);
+void Install(bool knownBuild);
+
+// Thread-safe (called from the render-thread key poll).
+void ToggleSideBySide();
+// The toggle key's virtual-key code, 0 if the hooks aren't installed.
+int ToggleKey();
+
+}  // namespace ens::scene_views

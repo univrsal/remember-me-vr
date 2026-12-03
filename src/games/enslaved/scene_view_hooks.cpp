@@ -1,16 +1,19 @@
-#include "scene_view_probe.h"
+#include "scene_view_hooks.h"
 
 #include <windows.h>
 
+#include <atomic>
 #include <cinttypes>
 #include <cstdint>
 
 #include "vrcore/hook.h"
 #include "vrcore/log.h"
+#include "vrcore/math.h"
 #include "vrcore/memory.h"
 #include "vrcore/process.h"
+#include "vrcore/ue3_space.h"
 
-namespace ens::scene_view_probe {
+namespace ens::scene_views {
 namespace {
 
 struct FVector {
@@ -18,6 +21,9 @@ struct FVector {
 };
 struct FRotator {
   int32_t pitch, yaw, roll;  // 65536 units = 360 degrees
+};
+struct FVector2D {
+  float x, y;
 };
 
 // ULocalPlayer::CalcSceneView(Family, FVector* loc, FRotator* rot, FViewport*,
@@ -62,12 +68,17 @@ using CalcSceneViewFn = void*(__thiscall*)(void* localPlayer, void* family, FVec
                                            void* viewport, void* drawer);
 using GetPlayerViewPointFn = void(__thiscall*)(void* controller, FVector* loc, FRotator* rot);
 using PerspectiveMatrixFn = float*(__thiscall*)(float* out, float halfFov, float width, float height, float minZ);
+using AllocateViewStateFn = void* (*)();
 
 CalcSceneViewFn g_origCalcSceneView = nullptr;
 GetPlayerViewPointFn g_origGetPlayerViewPoint = nullptr;
 PerspectiveMatrixFn g_origPerspectiveMatrix = nullptr;
+AllocateViewStateFn g_allocateViewState = nullptr;
 
-bool g_enabled = true;
+bool g_enabled = true;  // [Stereo] EngineHooks
+bool g_log = true;      // [Debug] LogSceneViews
+bool g_installed = false;
+int g_toggleKey = 0x79;  // F10
 int g_logFirst = 6;      // full log of the first calls...
 int g_logPerCaller = 3;  // ...and of each new caller's first calls
 DWORD g_summaryMs = 10000;
@@ -88,6 +99,27 @@ int g_viewPointCalls = 0;
 bool g_sampleNext = false;  // log the next per-frame call in full (summary sample)
 int g_changeLogs = 200;     // cap on state-change logs
 
+// Side-by-side test (flat screen): the per-frame view becomes two views in the
+// same family, left and right halves of the viewport, with the camera shifted
+// along its (level) right axis per eye. The toggle is written from the
+// render thread; everything else is game thread.
+std::atomic<bool> g_sideBySide{false};
+bool g_lastSideBySide = false;
+float g_eyeSeparation = 6.4f;  // Unreal units
+void* g_rightViewState = nullptr;  // allocated once like the engine's own, never freed
+bool g_shareViewState = false;     // AllocateViewState not found: the right eye shares the left's
+uint64_t g_stereoFrames = 0;
+// While the pair is built: the first view point of the frame is used for both
+// eyes (and handed back to the caller), so the eyes can't disagree.
+struct StereoCall {
+  bool active = false;
+  bool haveViewPoint = false;
+  FVector loc{};
+  FRotator rot{};
+  float eyeOffset = 0.0f;  // along the view's level right axis (uu)
+};
+StereoCall g_stereo;
+
 // What the per-frame view depends on; a change is logged in full (cutscenes,
 // letterboxing, menus, level changes).
 struct ViewInputs {
@@ -104,6 +136,11 @@ struct ViewInputs {
 ViewInputs g_lastMain;
 bool g_haveLastMain = false;
 int g_projectionCalls = 0;
+
+template <typename T>
+T& Field(void* object, uint32_t offset) {
+  return *reinterpret_cast<T*>(static_cast<char*>(object) + offset);
+}
 
 template <typename T>
 T ReadAt(uintptr_t base, uint32_t offset, T fallback = T{}) {
@@ -137,11 +174,27 @@ void Summary() {
                   Rva(g_callers[i].ret), Rva(g_callers[i].ret) == kCalcSceneViewMainReturn ? " [Draw]" : "",
                   g_callers[i].calls, g_callers[i].views);
   }
-  VR_LOG_INFO("scene views: %" PRIu64 " CalcSceneView calls; by caller:%s", g_calls, line);
+  VR_LOG_INFO("scene views: %" PRIu64 " CalcSceneView calls (%" PRIu64 " side-by-side); by caller:%s", g_calls,
+              g_stereoFrames, line);
 }
 
 void __fastcall HookGetPlayerViewPoint(void* controller, void*, FVector* loc, FRotator* rot) {
   g_origGetPlayerViewPoint(controller, loc, rot);
+  if (g_stereo.active && loc && rot) {
+    if (!g_stereo.haveViewPoint) {
+      g_stereo.loc = *loc;
+      g_stereo.rot = *rot;
+      g_stereo.haveViewPoint = true;
+    } else {
+      *loc = g_stereo.loc;
+      *rot = g_stereo.rot;
+    }
+    if (g_stereo.eyeOffset != 0.0f) {
+      const vrcore::ue3::Basis axes = vrcore::ue3::RotatorBasis(0.0f, rot->yaw * vrcore::math::kUnitsToRad, 0.0f);
+      loc->x += axes.r.x * g_stereo.eyeOffset;
+      loc->y += axes.r.y * g_stereo.eyeOffset;
+    }
+  }
   if (g_depth > 0 && g_logThis && loc && rot) {
     ++g_viewPointCalls;
     VR_LOG_INFO("scene views:   view point (controller %p): loc %.1f,%.1f,%.1f rot %d,%d,%d", controller, loc->x,
@@ -161,6 +214,48 @@ float* __fastcall HookPerspectiveMatrix(float* out, void*, float halfFov, float 
   return result;
 }
 
+void* RightViewState(void* left) {
+  if (g_shareViewState) return left;
+  if (!g_rightViewState) {
+    // Same call the LocalPlayer's init uses for its own ViewState (game thread).
+    g_rightViewState = g_allocateViewState();
+    VR_LOG_INFO("scene views: allocated right-eye FSceneViewState %p", g_rightViewState);
+  }
+  return g_rightViewState ? g_rightViewState : left;
+}
+
+// Both eyes into `family`; returns the left view, `*rightView` the right one.
+void* StereoPair(void* localPlayer, void* family, FVector* loc, FRotator* rot, void* viewport, void* drawer,
+                 void** rightView) {
+  const FVector2D origin = Field<FVector2D>(localPlayer, kLocalPlayerOrigin);
+  const FVector2D size = Field<FVector2D>(localPlayer, kLocalPlayerSize);
+  void* const viewState = Field<void*>(localPlayer, kLocalPlayerViewState);
+  const float half = size.x * 0.5f;
+
+  g_stereo = {};
+  g_stereo.active = true;
+  Field<FVector2D>(localPlayer, kLocalPlayerSize).x = half;
+  g_stereo.eyeOffset = -0.5f * g_eyeSeparation;
+  void* left = g_origCalcSceneView(localPlayer, family, loc, rot, viewport, drawer);
+  Field<FVector2D>(localPlayer, kLocalPlayerOrigin).x = origin.x + half;
+  Field<void*>(localPlayer, kLocalPlayerViewState) = RightViewState(viewState);
+  g_stereo.eyeOffset = 0.5f * g_eyeSeparation;
+  *rightView = g_origCalcSceneView(localPlayer, family, loc, rot, viewport, drawer);
+
+  // Everything after us (HUD, audio listener, ...) sees the normal player and
+  // the game's own (centre) view point again.
+  Field<FVector2D>(localPlayer, kLocalPlayerOrigin) = origin;
+  Field<FVector2D>(localPlayer, kLocalPlayerSize) = size;
+  Field<void*>(localPlayer, kLocalPlayerViewState) = viewState;
+  if (g_stereo.haveViewPoint) {
+    if (loc) *loc = g_stereo.loc;
+    if (rot) *rot = g_stereo.rot;
+  }
+  g_stereo = {};
+  ++g_stereoFrames;
+  return left;
+}
+
 void* __fastcall HookCalcSceneView(void* localPlayer, void*, void* family, FVector* loc, FRotator* rot,
                                    void* viewport, void* drawer) {
   const uintptr_t ret = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
@@ -169,15 +264,28 @@ void* __fastcall HookCalcSceneView(void* localPlayer, void*, void* family, FVect
   Caller* caller = FindCaller(ret, &isNew);
   if (caller) ++caller->calls;
 
+  // Only the rendered per-frame view becomes a pair; temporary families
+  // (streaming view information during loads, ...) stay one full view.
+  const bool mainCall = g_depth == 0 && Rva(ret) == kCalcSceneViewMainReturn;
+  const bool sideBySide = mainCall && g_sideBySide.load(std::memory_order_relaxed);
+  bool toggled = false;
+  if (mainCall && sideBySide != g_lastSideBySide) {
+    g_lastSideBySide = sideBySide;
+    toggled = true;
+    VR_LOG_INFO("scene views: side-by-side test %s (eye separation %.1f uu, right view state %s)",
+                sideBySide ? "ON" : "off", g_eyeSeparation, g_shareViewState ? "shared" : "own");
+  }
+
   // Nested calls (shouldn't happen) are counted but not logged in full.
   const bool outerLog = g_logThis;
-  g_logThis = g_depth == 0 && (g_logFirst > 0 || (caller && caller->calls <= static_cast<uint64_t>(g_logPerCaller)));
+  g_logThis = g_log && g_depth == 0 &&
+              (toggled || g_logFirst > 0 || (caller && caller->calls <= static_cast<uint64_t>(g_logPerCaller)));
   if (g_logThis && g_logFirst > 0) --g_logFirst;
 
   const auto lp = reinterpret_cast<uintptr_t>(localPlayer);
   const int32_t viewsBefore = ViewCount(family);
   const char* why = nullptr;
-  if (g_depth == 0 && Rva(ret) == kCalcSceneViewMainReturn) {
+  if (g_log && mainCall) {
     ViewInputs in;
     in.controller = ReadAt<uintptr_t>(lp, kLocalPlayerActor);
     in.camera = ReadAt<uintptr_t>(in.controller, kControllerPlayerCamera);
@@ -202,7 +310,7 @@ void* __fastcall HookCalcSceneView(void* localPlayer, void*, void* family, FVect
     g_lastMain = in;
     g_haveLastMain = true;
   }
-  if (isNew) {
+  if (isNew && g_log) {
     VR_LOG_INFO("scene views: new CalcSceneView caller 0x%08" PRIxPTR "%s", Rva(ret),
                 Rva(ret) == kCalcSceneViewMainReturn ? " (UGameViewportClient::Draw)" : "");
   }
@@ -226,16 +334,19 @@ void* __fastcall HookCalcSceneView(void* localPlayer, void*, void* family, FVect
   ++g_depth;
   const int viewPointBefore = g_viewPointCalls;
   const int projectionBefore = g_projectionCalls;
-  void* view = g_origCalcSceneView(localPlayer, family, loc, rot, viewport, drawer);
+  void* rightView = nullptr;
+  void* view = sideBySide ? StereoPair(localPlayer, family, loc, rot, viewport, drawer, &rightView)
+                          : g_origCalcSceneView(localPlayer, family, loc, rot, viewport, drawer);
   --g_depth;
 
   if (view && caller) ++caller->views;
   if (g_logThis) {
     const uintptr_t viewState = ReadAt<uintptr_t>(reinterpret_cast<uintptr_t>(view), kViewState);
     const uintptr_t lpViewState = ReadAt<uintptr_t>(lp, kLocalPlayerViewState);
-    VR_LOG_INFO("scene views:   -> view %p, family views %d -> %d; view->State 0x%08" PRIxPTR " (%s ViewState); "
+    VR_LOG_INFO("scene views:   -> view %p%s, family views %d -> %d; view->State 0x%08" PRIxPTR " (%s ViewState); "
                 "view point %.1f,%.1f,%.1f / %d,%d,%d; %d view-point and %d projection call(s)",
-                view, viewsBefore, ViewCount(family), viewState,
+                view, !sideBySide ? "" : rightView ? " + right view" : " + RIGHT VIEW NULL", viewsBefore,
+                ViewCount(family), viewState,
                 !view ? "no view" : viewState == lpViewState ? "matches" : "DIFFERS from", loc ? loc->x : 0.f,
                 loc ? loc->y : 0.f, loc ? loc->z : 0.f, rot ? rot->pitch : 0, rot ? rot->yaw : 0, rot ? rot->roll : 0,
                 g_viewPointCalls - viewPointBefore, g_projectionCalls - projectionBefore);
@@ -243,7 +354,7 @@ void* __fastcall HookCalcSceneView(void* localPlayer, void*, void* family, FVect
   g_logThis = outerLog;
 
   const DWORD now = GetTickCount();
-  if (g_summaryMs && now - g_lastSummary >= g_summaryMs) {
+  if (g_log && g_summaryMs && now - g_lastSummary >= g_summaryMs) {
     if (g_lastSummary) {
       Summary();
       g_sampleNext = true;
@@ -268,7 +379,12 @@ bool Hook(const char* name, uint32_t va, Detour detour, Fn* original) {
 }  // namespace
 
 void Configure(const vrcore::Config& config) {
-  g_enabled = config.GetBool("Debug", "LogSceneViews", true);
+  g_enabled = config.GetBool("Stereo", "EngineHooks", true);
+  g_log = config.GetBool("Debug", "LogSceneViews", true);
+  g_sideBySide = config.GetBool("Stereo", "TestSideBySide", false);
+  g_toggleKey = config.GetInt("Stereo", "ToggleKey", 0x79);
+  const float separation = config.GetFloat("Stereo", "EyeSeparation", 6.4f);
+  if (separation >= 0.0f && separation <= 1000.0f) g_eyeSeparation = separation;
   const int seconds = config.GetInt("Debug", "SceneViewSummarySeconds", 10);
   g_summaryMs = seconds > 0 ? static_cast<DWORD>(seconds) * 1000 : 0;
 }
@@ -284,19 +400,33 @@ void Install(bool knownBuild) {
       Check(kGetPlayerViewPoint, kGetPlayerViewPointPrologue, sizeof(kGetPlayerViewPointPrologue),
             "eventGetPlayerViewPoint") &&
       Check(kPerspectiveMatrix, kPerspectiveMatrixPrologue, sizeof(kPerspectiveMatrixPrologue), "FPerspectiveMatrix");
-  // Not hooked; checked so the stereo port knows it can call it.
+  // Not hooked: called for the right eye's view state.
   const bool allocator =
       Check(kAllocateViewState, kAllocateViewStatePrologueA, sizeof(kAllocateViewStatePrologueA),
             "AllocateViewState") &&
       Check(kAllocateViewState + kAllocateViewStatePrologueBOffset, kAllocateViewStatePrologueB,
             sizeof(kAllocateViewStatePrologueB), "AllocateViewState");
   if (!prologues) return;
+  if (allocator) {
+    g_allocateViewState = reinterpret_cast<AllocateViewStateFn>(vrcore::Exe().FromPreferredVA(kAllocateViewState));
+  } else {
+    g_shareViewState = true;
+    VR_LOG_WARN("scene views: the right eye shares the left eye's view state (temporal effects may smear)");
+  }
   const bool ok = Hook("ULocalPlayer::CalcSceneView", kCalcSceneView, &HookCalcSceneView, &g_origCalcSceneView) &&
                   Hook("eventGetPlayerViewPoint", kGetPlayerViewPoint, &HookGetPlayerViewPoint,
                        &g_origGetPlayerViewPoint) &&
                   Hook("FPerspectiveMatrix", kPerspectiveMatrix, &HookPerspectiveMatrix, &g_origPerspectiveMatrix);
-  VR_LOG_INFO("scene views: logging hooks %s; AllocateViewState %s", ok ? "installed" : "FAILED",
-              allocator ? "found" : "NOT found");
+  g_installed = ok;
+  VR_LOG_INFO("scene views: hooks %s; logging %s; side-by-side test %s (toggle key 0x%02x, eye separation %.1f uu)",
+              ok ? "installed" : "FAILED", g_log ? "on" : "off", g_sideBySide.load() ? "on" : "off", g_toggleKey,
+              g_eyeSeparation);
 }
 
-}  // namespace ens::scene_view_probe
+void ToggleSideBySide() {
+  if (g_installed) g_sideBySide = !g_sideBySide.load();
+}
+
+int ToggleKey() { return g_installed ? g_toggleKey : 0; }
+
+}  // namespace ens::scene_views
