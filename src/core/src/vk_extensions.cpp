@@ -9,6 +9,7 @@
 // Under Wine/Proton DXVK loads winevulkan.dll directly and wineopenxr does
 // this already, so the hooks aren't installed there.
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@
 
 #include "internal.h"
 #include "vrcore/hook.h"
+#include "vrcore/hot_reload.h"
 #include "vrcore/log.h"
 
 namespace vrcore::detail {
@@ -44,6 +46,9 @@ PFN_vkCreateDevice g_origCreateDevice = nullptr;
 PFN_vkEnumerateInstanceExtensionProperties g_enumInstanceExts = nullptr;
 PFN_vkEnumerateDeviceExtensionProperties g_enumDeviceExts = nullptr;
 std::vector<std::string> g_addedInstanceExtensions;
+
+// Hot reload: the instance exists already when a later generation loads.
+constexpr const char* kStoreAddedInstanceExtensions = "vrcore.vk.addedInstanceExtensions";
 
 bool Listed(const char* const* names, uint32_t count, const char* name) {
   for (uint32_t i = 0; i < count; ++i) {
@@ -99,6 +104,7 @@ VKAPI_ATTR VkResult VKAPI_CALL HookCreateInstance(const VkInstanceCreateInfo* in
   if (result == VK_SUCCESS && !added.empty()) {
     VR_LOG_INFO("vkCreateInstance: added OpenXR extensions %s", added.c_str());
     for (size_t i = info->enabledExtensionCount; i < names.size(); ++i) g_addedInstanceExtensions.push_back(names[i]);
+    hot_reload::Store(kStoreAddedInstanceExtensions, added.data(), static_cast<uint32_t>(added.size()));
   }
   return result;
 }
@@ -134,6 +140,16 @@ VKAPI_ATTR VkResult VKAPI_CALL HookCreateDevice(VkPhysicalDevice physicalDevice,
 const std::vector<std::string>& AddedVulkanInstanceExtensions() { return g_addedInstanceExtensions; }
 
 void InstallVulkanExtensionHooks() {
+  if (hot_reload::Generation() > 1) {
+    std::string added(4096, '\0');
+    added.resize(std::min<size_t>(added.size(), hot_reload::Fetch(kStoreAddedInstanceExtensions, added.data(),
+                                                                  static_cast<uint32_t>(added.size()))));
+    for (size_t start = 0, end; start < added.size(); start = end + 1) {
+      end = added.find(' ', start);
+      if (end == std::string::npos) end = added.size();
+      if (end > start) g_addedInstanceExtensions.push_back(added.substr(start, end - start));
+    }
+  }
   // Wine/Proton: DXVK uses winevulkan.dll and gets the extensions via wineopenxr.
   HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
   if (ntdll && GetProcAddress(ntdll, "wine_get_version")) return;

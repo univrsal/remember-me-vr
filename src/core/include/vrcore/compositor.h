@@ -8,6 +8,7 @@
 
 #include <d3d9.h>
 
+#include "vrcore/config.h"
 #include "vrcore/vk.h"
 #include "vrcore/xr.h"
 #include "vrcore/xr_input.h"
@@ -50,6 +51,11 @@ class Compositor {
     bool windowSizeHint = true;   // log a window size for 1:1 pixels (off when the game's render size is set directly)
     const char* appName = "vrcore";
     unsigned perfLogSeconds = 0;  // log frame timings every N seconds (0 = off)
+
+    // `defaults` with what the INI sets: [VR] Mode ("stereo" / "screen"),
+    // ScreenDistance, ScreenWidth, RecenterKey, UiDistance, UiWidth, UiHeight,
+    // MenuDistance, MenuWidth, and [Debug] PerfLogSeconds.
+    static Settings FromConfig(const Config& config, const Settings& defaults);
   };
 
   Compositor() = default;
@@ -70,8 +76,12 @@ class Compositor {
   // over the stereo scene. `menuTexture` (optional, premultiplied alpha) is an
   // overlay menu on its own panel, placed in front of the head when it first
   // appears and kept there while it's passed every frame (stereo and screen).
+  // `stereoAllowed` false: this frame has no stereo scene (e.g. a 2D-only
+  // title card), whatever was rendered with BeginStereoFrame: its stereo frame
+  // is dropped and the backbuffer goes on the flat screen.
   void OnPresent(IDirect3DDevice9* device, IDirect3DTexture9* sceneTexture = nullptr,
-                 IDirect3DTexture9* uiTexture = nullptr, IDirect3DTexture9* menuTexture = nullptr);
+                 IDirect3DTexture9* uiTexture = nullptr, IDirect3DTexture9* menuTexture = nullptr,
+                 bool stereoAllowed = true);
   // Recenters on the next frame (any thread).
   void RequestRecenter() { recenterRequested_ = true; }
   // Presenting thread: the menu panel's pose (LOCAL space, +Z toward the
@@ -81,7 +91,9 @@ class Compositor {
   void OnDeviceChanged();
   // Tears down OpenXR + Vulkan objects. Only while the D3D9 device is alive;
   // there is intentionally no destructor cleanup (see xr::Context).
-  void Shutdown();
+  // Presenting thread; with `device` (DXVK) the swapchains are destroyed under
+  // DXVK's submission-queue lock, as OnPresent does.
+  void Shutdown(IDirect3DDevice9* device = nullptr);
 
   // Game thread: eye poses/FOVs predicted for the frame about to be rendered.
   // False when stereo isn't available (render mono then).
@@ -141,7 +153,8 @@ class Compositor {
   XrPosef menuPose_{};
   XrExtent2Df menuSize_{};
   std::atomic<bool> recenterRequested_{false};
-  int sceneSourceLogged_ = -1;  // last logged stereo source (0 backbuffer, n = scene at n x)
+  int sceneSourceLogged_ = -1;
+  bool stereoAllowedLogged_ = true;  // last logged stereo source (0 backbuffer, n = scene at n x)
 
   // Frame timings on the presenting thread (Settings::perfLogSeconds).
   enum PerfSlot { kPerfFrame, kPerfWaitFrame, kPerfGpuWait, kPerfCopy, kPerfEndFrame, kPerfCompositor, kPerfSlots };

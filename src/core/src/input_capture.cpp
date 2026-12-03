@@ -1,23 +1,23 @@
-#include "input_capture.h"
+#include "vrcore/input_capture.h"
 
 #include <atomic>
 #include <mutex>
 #include <unordered_map>
 
-#include "vr_gamepad.h"
+#include "vrcore/gamepad.h"
 #include "vrcore/hook.h"
 #include "vrcore/log.h"
 #include "vrcore/memory.h"
 #include "vrcore/process.h"
 
-namespace rm::input_capture {
+namespace vrcore::input_capture {
 namespace {
 
 int g_toggleKey = 0x75;  // F6
 WORD g_padToggle = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
 
 std::atomic<bool> g_menuOpen{false};
-std::atomic<bool> g_freeCam{false};
+std::atomic<bool> g_modCapture{false};
 
 std::mutex g_mutex;  // toggle state: pad polls (XInput hook) and the frame poll
 bool g_keyDown = false;
@@ -29,13 +29,12 @@ std::atomic<float> g_mouseX{0.0f}, g_mouseY{0.0f}, g_wheel{0.0f};
 std::atomic<bool> g_buttons[2]{{false}, {false}};
 
 // --- Viewport client input hooks -----------------------------------------
-// FViewportClient vtable: +0x14 InputKey(viewport, controllerId, FName key,
-// event, amount, bGamepad), +0x1C InputAxis(viewport, controllerId, FName key,
-// delta, deltaTime, bGamepad); both return UBOOL consumed. The client
+// FViewportClient vtable: InputKey / InputAxis at Options' slots. The client
 // interface pointer is at UWindowsViewport+0x20; the FViewport the engine
 // passes around (CalcSceneView's argument, InputKey's) is UWindowsViewport+4
-// (FUN_00C75600: viewport = this + 4), so the client is at FViewport+0x1C.
-constexpr uint32_t kViewportClient = 0x1C;
+// (Remember Me's FUN_00C75600: viewport = this + 4), so the client is at
+// FViewport+0x1C, in Remember Me and Enslaved alike.
+Options g_options;
 constexpr int32_t kInputPressed = 0;   // EInputEvent IE_Pressed
 constexpr int32_t kInputReleased = 1;  // IE_Released
 using InputKeyFn = int(__fastcall*)(void*, void*, void*, int32_t, int32_t, int32_t, int32_t, float, int32_t);
@@ -114,11 +113,15 @@ void PadButtons(WORD buttons) {
 
 }  // namespace
 
-void Configure(const vrcore::Config& config) {
-  // The toggle used to be the free camera's ([FreeCam] ToggleKey / PadToggle).
-  g_toggleKey = config.GetInt("Menu", "ToggleKey", config.GetInt("FreeCam", "ToggleKey", g_toggleKey));
-  g_padToggle =
-      static_cast<WORD>(config.GetInt("Menu", "PadToggle", config.GetInt("FreeCam", "PadToggle", g_padToggle)));
+void Configure(const vrcore::Config& config, const Options& options) {
+  g_options = options;
+  int toggleKey = g_toggleKey, padToggle = g_padToggle;
+  if (const char* legacy = options.legacySection) {
+    toggleKey = config.GetInt(legacy, "ToggleKey", toggleKey);
+    padToggle = config.GetInt(legacy, "PadToggle", padToggle);
+  }
+  g_toggleKey = config.GetInt("Menu", "ToggleKey", toggleKey);
+  g_padToggle = static_cast<WORD>(config.GetInt("Menu", "PadToggle", padToggle));
   VR_LOG_INFO("menu toggle: key 0x%02x, pad combo 0x%04x", g_toggleKey, g_padToggle);
   // Testing (e.g. the smoke test): the menu starts open.
   if (config.GetBool("Debug", "OpenMenuAtStart", false)) g_menuOpen = true;
@@ -130,26 +133,26 @@ void InstallInputHooks(void* viewport) {
   if (g_inputHooksTried || !viewport) return;
   g_inputHooksTried = true;
   uintptr_t client = 0, vtable = 0;
-  vrcore::mem::Read(reinterpret_cast<uintptr_t>(viewport) + kViewportClient, client);
+  vrcore::mem::Read(reinterpret_cast<uintptr_t>(viewport) + g_options.viewportClient, client);
   if (client) vrcore::mem::Read(client, vtable);
   const auto& exe = vrcore::Exe();
   const uintptr_t base = reinterpret_cast<uintptr_t>(exe.base);
   const auto inExe = [&](uintptr_t p) { return p >= base && p < base + exe.imageSize; };
   uintptr_t inputKey = 0, inputAxis = 0;
   if (vtable && inExe(vtable)) {
-    vrcore::mem::Read(vtable + 0x14, inputKey);
-    vrcore::mem::Read(vtable + 0x1C, inputAxis);
+    vrcore::mem::Read(vtable + g_options.inputKeySlot, inputKey);
+    vrcore::mem::Read(vtable + g_options.inputAxisSlot, inputAxis);
   }
   if (!inExe(inputKey) || !inExe(inputAxis)) {
-    VR_LOG_WARN("input capture: no viewport client at viewport %p (+0x1C = %p, vtable %p); the game keeps getting "
+    VR_LOG_WARN("input capture: no viewport client at viewport %p (+0x%x = %p, vtable %p); the game keeps getting "
                 "keyboard/mouse",
-                viewport, reinterpret_cast<void*>(client), reinterpret_cast<void*>(vtable));
+                viewport, g_options.viewportClient, reinterpret_cast<void*>(client), reinterpret_cast<void*>(vtable));
     return;
   }
-  g_inputHooked = vrcore::hook::InstallVTable("ViewportClient::InputKey", reinterpret_cast<void*>(client), 0x14 / 4,
-                                              &HookInputKey, &g_origInputKey) &&
-                  vrcore::hook::InstallVTable("ViewportClient::InputAxis", reinterpret_cast<void*>(client), 0x1C / 4,
-                                              &HookInputAxis, &g_origInputAxis);
+  g_inputHooked = vrcore::hook::InstallVTable("ViewportClient::InputKey", reinterpret_cast<void*>(client),
+                                              g_options.inputKeySlot / 4, &HookInputKey, &g_origInputKey) &&
+                  vrcore::hook::InstallVTable("ViewportClient::InputAxis", reinterpret_cast<void*>(client),
+                                              g_options.inputAxisSlot / 4, &HookInputAxis, &g_origInputAxis);
   VR_LOG_INFO("input capture: viewport client %p input hooks %s", reinterpret_cast<void*>(client),
               g_inputHooked ? "installed" : "FAILED");
 }
@@ -163,7 +166,7 @@ void Poll() {
     g_keyDown = down;
   }
   XINPUT_GAMEPAD pad{};
-  if (vr_gamepad::ReadPad(pad)) {
+  if (gamepad::ReadPad(pad)) {
     std::lock_guard<std::mutex> lock(g_mutex);
     PadButtons(pad.wButtons);
   }
@@ -179,11 +182,11 @@ void SetMenuOpen(bool open) {
   VR_LOG_INFO("menu %s", open ? "opened" : "closed");
 }
 
-void SetFreeCam(bool active) {
-  if (g_freeCam.exchange(active) != active) ClearMouse();
+void SetModCapture(bool active) {
+  if (g_modCapture.exchange(active) != active) ClearMouse();
 }
 
-bool Capturing() { return g_menuOpen.load(std::memory_order_relaxed) || g_freeCam.load(std::memory_order_relaxed); }
+bool Capturing() { return g_menuOpen.load(std::memory_order_relaxed) || g_modCapture.load(std::memory_order_relaxed); }
 
 bool SwallowPad(const XINPUT_GAMEPAD& pad) {
   std::lock_guard<std::mutex> lock(g_mutex);
@@ -217,4 +220,4 @@ bool GameWindowFocused() {
 int ToggleKey() { return g_toggleKey; }
 WORD PadToggle() { return g_padToggle; }
 
-}  // namespace rm::input_capture
+}  // namespace vrcore::input_capture

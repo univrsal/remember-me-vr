@@ -6,6 +6,9 @@ namespace vrcore::hook {
 
 bool Init();
 void Shutdown();
+// Hot reload: restores every hooked function's original code but keeps the
+// trampolines, so a thread still inside a detour can finish its call.
+void DisableAll();
 
 // Creates and enables an inline hook on `target`. `original` receives the
 // trampoline used to call the unhooked function. Returns false on failure

@@ -63,6 +63,23 @@ VkImageMemoryBarrier Barrier(VkImage image, VkImageLayout from, VkImageLayout to
 
 }  // namespace
 
+Compositor::Settings Compositor::Settings::FromConfig(const Config& config, const Settings& defaults) {
+  Settings s = defaults;
+  s.mode = config.GetString("VR", "Mode", defaults.mode == Mode::Screen ? "screen" : "stereo") == "screen"
+               ? Mode::Screen
+               : Mode::Stereo;
+  s.screenDistance = config.GetFloat("VR", "ScreenDistance", s.screenDistance);
+  s.screenWidth = config.GetFloat("VR", "ScreenWidth", s.screenWidth);
+  s.recenterKey = config.GetInt("VR", "RecenterKey", s.recenterKey);
+  s.uiDistance = config.GetFloat("VR", "UiDistance", s.uiDistance);
+  s.uiWidth = config.GetFloat("VR", "UiWidth", s.uiWidth);
+  s.uiHeight = config.GetFloat("VR", "UiHeight", s.uiHeight);
+  s.menuDistance = config.GetFloat("VR", "MenuDistance", s.menuDistance);
+  s.menuWidth = config.GetFloat("VR", "MenuWidth", s.menuWidth);
+  s.perfLogSeconds = static_cast<unsigned>(std::max(0, config.GetInt("Debug", "PerfLogSeconds", 0)));
+  return s;
+}
+
 bool Compositor::BeginStereoFrame(StereoFrame& out) {
   if (!stereoReady_.load()) return false;
   const int64_t last = lastDisplayTime_.load();
@@ -102,7 +119,7 @@ bool Compositor::MenuPanel(XrPosef& pose, XrExtent2Df& size) const {
 }
 
 void Compositor::OnPresent(IDirect3DDevice9* device, IDirect3DTexture9* sceneTexture, IDirect3DTexture9* uiTexture,
-                           IDirect3DTexture9* menuTexture) {
+                           IDirect3DTexture9* menuTexture, bool stereoAllowed) {
   if (device != device_) {
     if (device_) {
       // The old device (and DXVK's VkDevice) may already be gone: abandon its
@@ -194,7 +211,11 @@ void Compositor::OnPresent(IDirect3DDevice9* device, IDirect3DTexture9* sceneTex
   if (!menuTexture) menuAnchored_ = false;
 
   StereoFrame stereo;
-  const bool haveStereo = PopStereoFrame(stereo);
+  const bool haveStereo = PopStereoFrame(stereo) && stereoAllowed;
+  if (stereoAllowed != stereoAllowedLogged_) {
+    stereoAllowedLogged_ = stereoAllowed;
+    VR_LOG_INFO("compositor: %s", stereoAllowed ? "stereo frames again" : "frame without a stereo scene: flat screen");
+  }
 
   XrCompositionLayerQuad quad{XR_TYPE_COMPOSITION_LAYER_QUAD};
   XrCompositionLayerQuad uiQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
@@ -652,9 +673,13 @@ void Compositor::DestroyVulkan() {
   vkDevice_ = VK_NULL_HANDLE;
 }
 
-void Compositor::Shutdown() {
+void Compositor::Shutdown(IDirect3DDevice9* device) {
   stereoReady_ = false;
+  DxvkInterop dxvk;
+  if (device && QueryDxvkInterop(device, dxvk, /*quiet=*/true)) queueDevice_ = dxvk.device;
   DestroySwapchains();
+  queueDevice_ = nullptr;
+  ReleaseDxvkInterop(dxvk);
   input_.Reset();
   xr_.Shutdown();
   DestroyVulkan();

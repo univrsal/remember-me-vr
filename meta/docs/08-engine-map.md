@@ -75,7 +75,7 @@ The engine's `GamePlayers` array is at `GEngine + 0x4EC` (`GEngine` = `*(0x01643
 
 ### Gamepad input (`UWindowsClient`)
 
-How the game reads Xbox controllers, and why the VR controllers have to be registered as a pad (`src/games/rememberme/vr_gamepad.cpp`):
+How the game reads Xbox controllers, and why the VR controllers have to be registered as a pad (`src/core/src/gamepad.cpp` for the XInput side, shared with Enslaved; `src/games/rememberme/pad_registration.cpp` for the device registration):
 
 | What | VA | Notes |
 |---|---|---|
@@ -91,7 +91,7 @@ How the game reads Xbox controllers, and why the VR controllers have to be regis
 
 A controller that exists only at the XInput level (the VR controllers) is never enumerated by DirectInput, so its sticks are ignored until a real pad triggers a rescan. `PlayerInput.bUsingGamepad` (`+0xE4`, mask `0x1`) follows gamepad use but is not the gate. `WM_DEVICECHANGE` handling in `0x00F63850` only covers audio devices.
 
-### Render size (`src/games/rememberme/render_size.cpp`)
+### Render size (`src/games/rememberme/render_size.cpp`; the shared part in `src/core/src/ue3/render_size.cpp`)
 
 How the engine sizes its rendering, and how the mod decouples the VR resolution from the window:
 

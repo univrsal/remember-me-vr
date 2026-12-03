@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "vrcore/game.h"
 #include "vrcore/log.h"
 #include "vrcore/memory.h"
 #include "vrcore/process.h"
@@ -156,17 +157,30 @@ bool Reflection::DetectObjectFields(uintptr_t data, int32_t num) {
         layout_.objClass = layout_.objName = 0;
         continue;
       }
-      // UObject::Outer: null or an object for every sample, non-null for some.
+      // UObject::Outer: every sample's chain of outers ends at a package (an
+      // object of class "Package" without an outer), non-null for some.
+      // Other object pointers in UObject (e.g. the hash chains) are null or
+      // objects too, but don't end at packages; older engines (Enslaved) have
+      // them before Outer.
+      auto packageRooted = [&](uintptr_t object, uint32_t o) {
+        uintptr_t current = object;
+        for (int depth = 0; depth < 32; ++depth) {
+          const uintptr_t outer = ReadPtr(current + o);
+          if (!outer) return ClassName(current) == "Package";
+          if (!isObject(outer)) return false;
+          current = outer;
+        }
+        return false;  // a cycle, or not an outer chain
+      };
       for (uint32_t o = lo; o <= hi; o += 4) {
         if (o == c || o == n || o == n + 4) continue;
         bool outerOk = true, anyNonNull = false;
         for (const auto& s : samples) {
-          const uintptr_t outer = ReadPtr(s.object + o);
-          if (outer && !isObject(outer)) {
+          if (!packageRooted(s.object, o)) {
             outerOk = false;
             break;
           }
-          anyNonNull |= outer != 0;
+          anyNonNull |= ReadPtr(s.object + o) != 0;
         }
         if (outerOk && anyNonNull) {
           layout_.objOuter = o;
@@ -230,10 +244,14 @@ std::string Reflection::FullName(uintptr_t object) const {
 }
 
 uintptr_t Reflection::FindObject(const std::string& fullName) const {
+  // The object's own name ("Class Core.Object" -> "Object") is cheap to read:
+  // build full names only for objects that have it.
+  const size_t cut = fullName.find_last_of(". ");
+  const std::string name = cut == std::string::npos ? fullName : fullName.substr(cut + 1);
   const int32_t count = ObjectCount();
   for (int32_t i = 0; i < count; ++i) {
     const uintptr_t object = Object(i);
-    if (object && FullName(object) == fullName) return object;
+    if (object && ObjectName(object) == name && FullName(object) == fullName) return object;
   }
   return 0;
 }
@@ -257,6 +275,18 @@ int Reflection::DumpObjects(const wchar_t* path) const {
   }
   std::fclose(file);
   return written;
+}
+
+void DumpToModDirectory(const Reflection& reflection, const char* why) {
+  const std::wstring base = ModDirectory() + GetGame().Info().modName;
+  const std::wstring path = base + L"_objects.txt";
+  const int count = reflection.DumpObjects(path.c_str());
+  VR_LOG_INFO("ue3: dumped %d objects (%s) to %s", count, why, Narrow(path).c_str());
+  if (reflection.TypesValid()) {
+    const std::wstring typesPath = base + L"_types.txt";
+    const int structs = reflection.DumpTypes(typesPath.c_str());
+    VR_LOG_INFO("ue3: dumped %d classes/structs (%s) to %s", structs, why, Narrow(typesPath).c_str());
+  }
 }
 
 }  // namespace vrcore::ue3

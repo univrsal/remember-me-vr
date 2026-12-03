@@ -13,7 +13,6 @@
 namespace vrcore::ue3 {
 namespace {
 
-constexpr uint32_t kScanFrom = 0x3C;  // first byte after the 32-bit UE3 UObject
 constexpr uint32_t kScanTo = 0xC0;
 
 uintptr_t ReadPtr(uintptr_t at) {
@@ -72,8 +71,12 @@ bool Reflection::DiscoverTypes() {
   const uintptr_t pLocation = want["StructProperty Engine.Actor.Location"];
   const uintptr_t vectorStruct = want["ScriptStruct Core.Object.Vector"];
 
-  auto firstOffset = [](auto&& predicate) -> uint32_t {
-    for (uint32_t off = kScanFrom; off <= kScanTo; off += 4) {
+  // UObject's own fields end with Class and ObjectArchetype: UField/UStruct/
+  // UProperty members come after (Remember Me: Class +0x34, so 0x3C; Enslaved's
+  // older UObject: Class +0x30, so 0x38).
+  const uint32_t scanFrom = l.objClass + 8;
+  auto firstOffset = [scanFrom](auto&& predicate) -> uint32_t {
+    for (uint32_t off = scanFrom; off <= kScanTo; off += 4) {
       if (predicate(off)) return off;
     }
     return 0;
@@ -100,10 +103,10 @@ bool Reflection::DiscoverTypes() {
 
   // UStruct::Children + UField::Next: the chain from Core.Object must reach
   // Outer, Name and Class, with every link owned by Core.Object.
-  for (uint32_t ch = kScanFrom; ch <= kScanTo && !l.structChildren; ch += 4) {
+  for (uint32_t ch = scanFrom; ch <= kScanTo && !l.structChildren; ch += 4) {
     const uintptr_t first = ReadPtr(coreObject + ch);
     if (!first || ReadPtr(first + l.objOuter) != coreObject) continue;
-    for (uint32_t nx = kScanFrom; nx <= 0x60; nx += 4) {
+    for (uint32_t nx = scanFrom; nx <= scanFrom + 0x24; nx += 4) {
       int hits = 0;
       uintptr_t field = first;
       for (int steps = 0; field && steps < 1000; ++steps) {

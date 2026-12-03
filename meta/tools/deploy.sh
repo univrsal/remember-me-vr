@@ -7,6 +7,10 @@
 #
 # Installed files are recorded in <bin dir>/.vrmod-installed. The script never
 # overwrites a file it didn't install, and uninstall only removes recorded files.
+#
+# Hot-reload builds (--preset mingw-i686-hotreload) also install the module
+# (<ModName>.dll); a running game picks up a changed one by itself. Files are
+# replaced by rename, never rewritten in place, and unchanged ones are skipped.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -33,20 +37,35 @@ manifest="$bin_dir/.vrmod-installed"
 
 recorded() { [[ -f "$manifest" ]] && grep -qxF "$1" "$manifest"; }
 
+# MOD_FILES plus any other DLL in the build (a hot-reload build's module).
+files="$MOD_FILES"
+if [[ -d "$build_dir" ]]; then
+  for path in "$build_dir"/*.dll; do
+    [[ -e "$path" ]] || continue
+    f="$(basename "$path")"
+    [[ " $files " == *" $f "* ]] || files="$files $f"
+  done
+fi
+
 case "$action" in
   install)
-    for f in $MOD_FILES; do
+    for f in $files; do
       [[ -f "$build_dir/$f" ]] || { echo "missing build output: $build_dir/$f (build first)" >&2; exit 1; }
       if [[ -e "$bin_dir/$f" ]] && ! recorded "$f"; then
         echo "refusing to overwrite $bin_dir/$f: not installed by this script" >&2; exit 1
       fi
     done
-    for f in $MOD_FILES; do
+    for f in $files; do
       # Keep the user's edited config; only install the default if absent.
       if [[ "$f" == *.ini && -e "$bin_dir/$f" ]]; then
         echo "kept existing $f"
+      elif cmp -s "$build_dir/$f" "$bin_dir/$f"; then
+        echo "unchanged $f"
       else
-        cp "$build_dir/$f" "$bin_dir/$f"
+        # Copy, then rename over: a running game keeps its mapped copy intact,
+        # and the hot-reload loader never sees a half-written module.
+        cp "$build_dir/$f" "$bin_dir/.$f.tmp"
+        mv -f "$bin_dir/.$f.tmp" "$bin_dir/$f"
         echo "installed $f"
       fi
       recorded "$f" || echo "$f" >> "$manifest"
@@ -60,6 +79,10 @@ case "$action" in
     while IFS= read -r f; do
       [[ -n "$f" ]] || continue
       rm -f "$bin_dir/$f" && echo "removed $f"
+      # The hot-reload loader's shadow copies.
+      if [[ "$f" == *.dll && -d "$bin_dir/${f%.dll}.hot" ]]; then
+        rm -rf "$bin_dir/${f%.dll}.hot" && echo "removed ${f%.dll}.hot/"
+      fi
     done < "$manifest"
     rm -f "$manifest"
     ;;

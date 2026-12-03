@@ -21,11 +21,45 @@ namespace vrcore::scene_tap {
 //
 // Must be enabled before the D3D9 device is created (installs draw hooks).
 void Enable(bool enable);
+
+// How the game lays out its UI in stereo frames (default LeftView).
+//  - LeftView: as above; the scene image is the texture the first
+//    backbuffer draw samples.
+//  - FullFrame: the UI is drawn once over the whole backbuffer, after the
+//    scene, which reaches the backbuffer through opaque (no alpha blending)
+//    draws that sample a render target (e.g. the final post-process pass, once
+//    per view); UI may sample render targets too, but blends. Once such a
+//    draw happened in a frame, every later backbuffer draw is UI (redirected
+//    into a backbuffer-sized texture); frames without one (2D only) are left
+//    alone. No scene texture is recorded (Take() returns null): the backbuffer
+//    holds the scene without UI.
+enum class UiLayout { LeftView, FullFrame };
+void SetUiLayout(UiLayout layout);
+// FullFrame: true once a scene draw went into the backbuffer this frame (valid
+// until Present returns).
+bool SceneDrawnThisFrame();
+// FullFrame, UI redirect: UI draws whose centre lies in the outer third of
+// the screen are moved inwards by `fractionX` of its width (left/right
+// thirds) and `fractionY` of its height (top/bottom thirds), without changing
+// their size: HUD elements in the corners come into view on the VR panel.
+// Client-memory draws whose vertex shader has a "Transform" or
+// "ViewProjectionMatrix" float4x4 (found in its constant table; the position
+// is the vertex's first float4) are moved; a draw covering most of the screen (a menu's backdrop) turns it off
+// for the rest of the frame, so menus keep their layout. 0 = off (0..0.3).
+// Any thread.
+void SetUiPullIn(float fractionX, float fractionY);
+float UiPullInX();
+float UiPullInY();
 void EnableUiRedirect(bool enable);
 // With the UI redirect: also draw each redirected UI draw into the backbuffer
 // (where the game put it), so the window still shows the UI.
 void EnableUiMirror(bool enable);
 bool Enabled();
+// Diagnostic: log the next `frames` frames' render-target switches and every
+// draw into the backbuffer (viewport, stage-0 texture, blending, shaders);
+// offscreen draws are counted per target. Any thread; takes effect at the
+// next frame boundary.
+void TraceFrames(int frames);
 bool UiMirrorEnabled();
 
 // Presenting thread, before the original Present: textures recorded this

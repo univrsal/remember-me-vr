@@ -12,7 +12,10 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(VRMOD_GAME "rememberme" CACHE STRING "Game module to build (directory under src/games/)")
+set(VRMOD_GAME "all" CACHE STRING "Game modules to build: directories under src/games/, as a ;-list, or \"all\"")
+option(VRMOD_HOT_RELOAD
+  "Development build: the proxy DLL is a small loader that (re)loads the mod from <ModName>.dll when it's rebuilt"
+  OFF)
 
 include(FetchContent)
 
@@ -77,5 +80,20 @@ target_compile_definitions(openxr_headers INTERFACE XR_NO_PROTOTYPES XR_USE_GRAP
 include(meta/cmake/vrcore.cmake)
 
 add_subdirectory(src/core core)
-add_subdirectory(src/games/${VRMOD_GAME} games/${VRMOD_GAME})
+if(VRMOD_GAME STREQUAL "all")
+  file(GLOB game_dirs LIST_DIRECTORIES true RELATIVE ${PROJECT_SOURCE_DIR}/src/games ${PROJECT_SOURCE_DIR}/src/games/*)
+  set(games "")
+  foreach(dir IN LISTS game_dirs)
+    if(EXISTS ${PROJECT_SOURCE_DIR}/src/games/${dir}/CMakeLists.txt)
+      list(APPEND games ${dir})
+    endif()
+  endforeach()
+else()
+  set(games ${VRMOD_GAME})
+endif()
+# Each game has its own build folder (build/<preset>/games/<game>/), which the
+# meta/tools scripts expect.
+foreach(game IN LISTS games)
+  add_subdirectory(src/games/${game} games/${game})
+endforeach()
 add_subdirectory(src/tests tests)
