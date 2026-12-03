@@ -18,11 +18,18 @@
 #include "vrcore/process.h"
 #include "vrcore/scene_tap.h"
 #include "vrcore/ue3.h"
+#include "input_capture.h"
+#include "menu.h"
+#include "pad.h"
 #include "render_size.h"
 #include "scene_view_hooks.h"
 #include "window.h"
 
 namespace {
+
+namespace input_capture = ens::input_capture;
+namespace menu = ens::menu;
+namespace pad = ens::pad;
 
 // PE file-header timestamp (IMAGE_FILE_HEADER::TimeDateStamp) of the Steam build
 // the module is written against (Dec 17 2013).
@@ -38,6 +45,12 @@ class Enslaved final : public vrcore::Game {
     ens::window::Configure(config);
     ens::window::Install(knownBuild);
     ConfigureVr(config);
+    instance_ = this;
+    // The config menu (F6): reads the pad and the game's keyboard/mouse input
+    // while it's open (input hooks: scene_views, once the viewport exists).
+    pad::Install(/*early=*/true);
+    input_capture::SetNameLookup(&NameOf);
+    menu::Configure(config, {config, vrEnabled_ && vrStereo_ ? &compositor_ : nullptr});
     // View setup: VR stereo, the flat side-by-side test, logging.
     ens::scene_views::Configure(config, vrEnabled_ && vrStereo_ ? &compositor_ : nullptr);
     ens::scene_views::Install(knownBuild);
@@ -64,6 +77,7 @@ class Enslaved final : public vrcore::Game {
                 params.BackBufferHeight, params.Windowed ? "windowed" : "fullscreen", params.BackBufferCount,
                 params.SwapEffect, dxvk ? "DXVK interop available" : "no DXVK interop");
     ens::render_size::OnDevice(params.hDeviceWindow, params.BackBufferWidth, params.BackBufferHeight);
+    pad::Install(/*early=*/false);
     if (vrEnabled_ && !dxvk) {
       VR_LOG_WARN("VR output needs DXVK's d3d9.dll (Proton's default, or dxvk next to the exe on Windows)");
     }
@@ -98,6 +112,10 @@ class Enslaved final : public vrcore::Game {
       }
       traceKeyDown_ = down;
     }
+    // Config menu: rendered before the compositor, which shows it on its own
+    // panel, and drawn into the window afterwards.
+    input_capture::Poll();
+    IDirect3DTexture9* menuTexture = menu::Render(device);
     if (vrEnabled_) {
       // Blocks in xrWaitFrame while the session runs: paces the game to the headset.
       // Full-frame UI layout: no scene texture (the backbuffer holds the scene
@@ -106,7 +124,7 @@ class Enslaved final : public vrcore::Game {
       IDirect3DTexture9* scene = vrcore::scene_tap::Take();
       IDirect3DTexture9* ui = vrcore::scene_tap::TakeUi();
       const bool stereoAllowed = !vrcore::scene_tap::Enabled() || vrcore::scene_tap::SceneDrawnThisFrame();
-      compositor_.OnPresent(device, scene, ui, nullptr, stereoAllowed);
+      compositor_.OnPresent(device, scene, ui, menuTexture, stereoAllowed);
       // The UI goes to its panel only while the headset shows stereo frames;
       // otherwise it stays in the window (takes effect from the next frame).
       vrcore::scene_tap::EnableUiRedirect(uiPanel_ && compositor_.StereoActive());
@@ -114,14 +132,21 @@ class Enslaved final : public vrcore::Game {
       if (scene) scene->Release();
       if (ui) ui->Release();
     }
+    menu::DrawToWindow(device);
     ++frames_;
   }
 
-  void OnBeforeReset(IDirect3DDevice9*) override { compositor_.OnDeviceChanged(); }
+  void OnBeforeReset(IDirect3DDevice9*) override {
+    compositor_.OnDeviceChanged();
+    menu::ReleaseDeviceResources();
+  }
 
   void OnUnload(IDirect3DDevice9* device) override {
     // Hot reload: the next generation starts its own OpenXR session.
-    if (device) compositor_.Shutdown(device);
+    if (device) {
+      compositor_.Shutdown(device);
+      menu::Shutdown();
+    }
     VR_LOG_INFO("frames presented: %" PRIu64, frames_);
   }
   void OnDetach() override { VR_LOG_INFO("frames presented: %" PRIu64, frames_); }
@@ -185,6 +210,12 @@ class Enslaved final : public vrcore::Game {
   int traceKey_ = 0;
   bool traceKeyDown_ = false;
   vrcore::ue3::Reflection reflection_;
+  // FName text for the menu's input capture ("" until reflection is mapped).
+  static inline Enslaved* instance_ = nullptr;
+  static std::string NameOf(int32_t index) {
+    return instance_ && instance_->reflection_.Valid() ? instance_->reflection_.Name(index) : std::string();
+  }
+
   bool knownBuild_ = false;
   bool vrEnabled_ = true;
   bool vrStereo_ = true;

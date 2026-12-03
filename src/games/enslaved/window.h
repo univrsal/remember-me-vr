@@ -27,4 +27,13 @@ void Install(bool knownBuild);
 // own settings apply (Windowed=0).
 bool ConfiguredSize(uint32_t& width, uint32_t& height);
 
+// Config menu: [Window] settings, taking effect at the next start (the
+// window is created during engine init), and writing them to the INI.
+bool Enabled();
+void SetEnabled(bool on);
+uint32_t Width();
+uint32_t Height();
+void SetSize(uint32_t width, uint32_t height);
+void Save(const vrcore::Config& config);
+
 }  // namespace ens::window

@@ -41,4 +41,17 @@ void ToggleSideBySide();
 // The toggle key's virtual-key code, 0 if the hooks aren't installed.
 int ToggleKey();
 
+// Live settings for the config menu (any thread).
+bool Installed();
+float WorldScale();  // Unreal units per metre
+void SetWorldScale(float unitsPerMeter);
+bool FullOrientation();  // [VR] CameraOrientation=full
+void SetFullOrientation(bool full);
+bool SideBySide();
+void SetSideBySide(bool on);
+float EyeSeparation();  // side-by-side test, Unreal units
+void SetEyeSeparation(float uu);
+// Writes the settings above to the INI.
+void Save(const vrcore::Config& config);
+
 }  // namespace ens::scene_views

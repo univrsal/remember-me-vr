@@ -46,4 +46,14 @@ bool IsRenderSize(uint32_t width, uint32_t height);
 // Before CreateDevice/Reset: backbuffer = the engine viewport; DisableVSync.
 void AdjustPresentParameters(D3DPRESENT_PARAMETERS& params);
 
+// Config menu (any thread). RenderSize=auto: the render scale applies live
+// (the viewport is resized on the game thread).
+bool AutoSize();
+float RenderScale();
+void SetRenderScale(float scale);
+// Takes effect at the next device creation/reset (in practice the next start).
+bool DisableVSync();
+void SetDisableVSync(bool on);
+void Save(const vrcore::Config& config);
+
 }  // namespace ens::render_size

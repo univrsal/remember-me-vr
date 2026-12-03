@@ -87,6 +87,22 @@ void Install(bool knownBuild) {
   if (ok) VR_LOG_INFO("window: %ux%u windowed", g_width, g_height);
 }
 
+bool Enabled() { return g_enabled; }
+void SetEnabled(bool on) { g_enabled = on; }
+uint32_t Width() { return g_width; }
+uint32_t Height() { return g_height; }
+void SetSize(uint32_t width, uint32_t height) {
+  if (width < 320 || height < 200 || width > 16384 || height > 16384) return;
+  g_width = width;
+  g_height = height;
+}
+
+void Save(const vrcore::Config& config) {
+  config.SetBool("Window", "Windowed", g_enabled);
+  config.SetInt("Window", "Width", static_cast<int>(g_width));
+  config.SetInt("Window", "Height", static_cast<int>(g_height));
+}
+
 bool ConfiguredSize(uint32_t& width, uint32_t& height) {
   if (!g_enabled || !g_origResize) return false;
   width = g_width;

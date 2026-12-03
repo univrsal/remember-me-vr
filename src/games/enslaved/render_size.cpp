@@ -60,12 +60,12 @@ constexpr uint32_t kViewportWindow = 0x64;
 enum class Mode { Window, Auto, Fixed };
 
 Mode g_mode = Mode::Window;
-float g_scale = 1.0f;
+std::atomic<float> g_scale{1.0f};
 uint32_t g_fixedWidth = 0, g_fixedHeight = 0;
 bool g_enabled = false;
 bool g_installed = false;
 bool g_vr = false;
-bool g_disableVSync = true;
+std::atomic<bool> g_disableVSync{true};
 
 // Headset eye size (auto): from the startup probe, or later the compositor.
 std::atomic<uint32_t> g_eyeWidth{0}, g_eyeHeight{0};
@@ -94,8 +94,9 @@ bool Target(uint32_t& width, uint32_t& height) {
     case Mode::Auto: {
       const uint32_t ew = g_eyeWidth, eh = g_eyeHeight;
       if (!ew || !eh) return false;
-      width = 2 * static_cast<uint32_t>(std::lround(static_cast<float>(ew) * g_scale));
-      height = static_cast<uint32_t>(std::lround(static_cast<float>(eh) * g_scale));
+      const float scale = g_scale.load();
+      width = 2 * static_cast<uint32_t>(std::lround(static_cast<float>(ew) * scale));
+      height = static_cast<uint32_t>(std::lround(static_cast<float>(eh) * scale));
       return width > 0 && height > 0;
     }
     case Mode::Window:
@@ -314,7 +315,7 @@ void Install(bool knownBuild) {
     VR_LOG_INFO("render size hooks %s; size not known yet", g_installed ? "installed" : "FAILED");
   } else if (g_mode == Mode::Auto) {
     VR_LOG_INFO("render size hooks %s; %ux%u (headset eyes %ux%u x RenderScale %.2f, side by side)",
-                g_installed ? "installed" : "FAILED", w, h, g_eyeWidth.load(), g_eyeHeight.load(), g_scale);
+                g_installed ? "installed" : "FAILED", w, h, g_eyeWidth.load(), g_eyeHeight.load(), g_scale.load());
   } else {
     VR_LOG_INFO("render size hooks %s; %ux%u (RenderSize)", g_installed ? "installed" : "FAILED", w, h);
   }
@@ -339,6 +340,23 @@ void AdjustPresentParameters(D3DPRESENT_PARAMETERS& params) {
                 static_cast<unsigned long>(params.PresentationInterval));
   }
   params.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+}
+
+bool AutoSize() { return g_installed && g_mode == Mode::Auto; }
+float RenderScale() { return g_scale; }
+
+void SetRenderScale(float scale) {
+  scale = std::clamp(scale, 0.25f, 2.0f);
+  if (g_scale.exchange(scale) == scale || !AutoSize()) return;
+  RequestResize("render scale changed");
+}
+
+bool DisableVSync() { return g_disableVSync; }
+void SetDisableVSync(bool on) { g_disableVSync = on; }
+
+void Save(const vrcore::Config& config) {
+  config.SetFloat("VR", "RenderScale", g_scale);
+  config.SetBool("VR", "DisableVSync", g_disableVSync);
 }
 
 void OnEyeSize(uint32_t eyeWidth, uint32_t eyeHeight) {
