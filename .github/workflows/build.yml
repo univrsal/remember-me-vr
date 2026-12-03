@@ -15,11 +15,70 @@ permissions:
   contents: read
 
 jobs:
+  # Picks the games to build: a game is built when its own directory under
+  # src/games/ changed, every game when anything shared changed (core, tests,
+  # CMake, packaging, this workflow), none for docs-only changes. Tags and
+  # manual runs build everything.
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      games: ${{ steps.pick.outputs.games }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Pick games
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          all="$(find src/games -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)"
+          base=""
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            push)
+              if [[ "$REF" != refs/tags/* ]]; then
+                base="$PUSH_BEFORE"
+                # New branch (or a force-push that dropped `before`): compare
+                # against where it forked from the default branch.
+                if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+                  base="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD 2>/dev/null || true)"
+                fi
+              fi ;;
+          esac
+
+          if [[ -z "$base" ]]; then
+            echo "No base to diff against: building all games"
+            games="$all"
+          else
+            changed="$(git diff --name-only "$base" HEAD)"
+            echo "Changed since $base:"; echo "$changed" | sed 's/^/  /'
+            # Files that don't affect any build.
+            ignored='^(meta/docs/|meta/tools/(ghidra|renderdoc)/|\.gitignore$|[^/]*\.md$)'
+            shared="$(echo "$changed" | grep -vE "$ignored" | grep -v '^src/games/' | grep -v '^$' || true)"
+            if [[ -n "$shared" ]]; then
+              games="$all"
+            else
+              games="$(echo "$changed" | sed -n 's|^src/games/\([^/]*\)/.*|\1|p' | sort -u | grep -Fxf <(echo "$all") || true)"
+            fi
+          fi
+
+          json="$(printf '%s\n' $games | jq -R 'select(length > 0)' | jq -sc .)"
+          echo "Games to build: $json"
+          echo "games=$json" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: changes
+    if: needs.changes.outputs.games != '[]'
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        game: [rememberme, enslaved]
+        game: ${{ fromJSON(needs.changes.outputs.games) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -50,12 +109,13 @@ jobs:
         run: |
           zip="$(meta/tools/package.sh --game ${{ matrix.game }} | tail -n 1)"
           echo "zip=$zip" >> "$GITHUB_OUTPUT"
-          echo "name=$(basename "$zip" .zip)" >> "$GITHUB_OUTPUT"
 
+      # package.sh already produced the zip: upload it as-is rather than
+      # wrapping it in a second one. The artifact is named after the file.
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.package.outputs.name }}
           path: ${{ steps.package.outputs.zip }}
+          archive: false
           if-no-files-found: error
 
   release:
@@ -69,10 +129,14 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+          skip-decompress: true   # the artifacts are the release zips themselves
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$GITHUB_REF_NAME" dist/*.zip
-          --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --prerelease
+        run: |
+          mapfile -t zips < <(find dist -type f -name '*.zip' | sort)
+          printf 'Release asset: %s\n' "${zips[@]}"
+          [[ ${#zips[@]} -gt 0 ]] || { echo "no zips downloaded" >&2; exit 1; }
+          gh release create "$GITHUB_REF_NAME" "${zips[@]}" \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --prerelease
