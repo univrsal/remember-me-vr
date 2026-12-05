@@ -11,6 +11,7 @@
 #include "vrcore/input_capture.h"
 #include "vrcore/menu.h"
 #include "vrcore/scene_tap.h"
+#include "vrcore/ue3_motion_blur.h"
 
 namespace rm::menu {
 namespace {
@@ -25,7 +26,7 @@ void Save(const vrcore::Config& config) {
   mouse_unlock::Save(config);
   config.SetBool("Visibility", "HideSensen", sensen_stereo::Hidden());
   if (g_targets.sceneViews) g_targets.sceneViews->Save(config);
-  if (g_targets.disableMotionBlur) config.SetBool("VR", "DisableMotionBlur", g_targets.disableMotionBlur->load());
+  vrcore::ue3::motion_blur::Save(config);
   config.Set("VR", "MirrorView", mirror::GetView() == mirror::View::Stereo ? "stereo" : "left");
   config.SetBool("VR", "MirrorUi", vrcore::scene_tap::UiMirrorEnabled());
   render_size::Save(config);
@@ -86,10 +87,7 @@ void DisplayTab() {
   Help("Pause, Sensen and main menu: show the cursor and let it leave the window.");
   ImGui::EndDisabled();
   vrcore::menu::CursorSpeedSlider();
-  if (g_targets.disableMotionBlur) {
-    bool off = g_targets.disableMotionBlur->load();
-    if (ImGui::Checkbox("Disable motion blur", &off)) *g_targets.disableMotionBlur = off;
-  }
+  vrcore::ue3::motion_blur::MenuControls();
   if (g_targets.compositor) {
     int view = mirror::GetView() == mirror::View::Stereo ? 1 : 0;
     if (ImGui::Combo("Window shows", &view, "Left eye\0Both eyes\0")) {

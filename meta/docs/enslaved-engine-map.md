@@ -111,6 +111,15 @@ RM's `scene_view_hooks.cpp` mixes the generic stereo logic with RM-only parts (S
 
 The game sometimes re-applies its viewport's size to its window (a windowed `Resize` at the render size); the window hook keeps `[Window] Width × Height` then.
 
+## Motion blur (`src/core/src/ue3/motion_blur.cpp`)
+
+| What | VA | Notes |
+|---|---|---|
+| `FSystemSettings` | `0x02434448` | the global object; the `[SystemSettings]` values start at `+0x4` (`0x0243444C`) |
+| Name -> field table | `0x0072C490` | `__thiscall` on the values: `DirectionalLightmaps +0x24`, `MotionBlur +0x28`, `MotionBlurPause +0x2C` |
+| `bAllowMotionBlur` | `0x02434474` | UBOOL; cleared every frame for `[VR] DisableMotionBlur` |
+| `UMotionBlurEffect::IsShown` | `0x008E64F0` | vtable `0x01C54E38` `+0x128`; the only direct reader of the flag (the effect is in `EngineMaterials.DefaultScenePostProcess`) |
+
 ## Mouse (`src/games/enslaved/window.cpp`)
 
 - `FWindowsViewport::UpdateMouseLock` (`0x01588BD0`, vtable slot after `Resize`): `ClipCursor` while in the foreground only if fullscreen (`FViewport` vtable `+0x54`) or, windowed, a capture flag (`+0x490`) is set; called only on some events. `CaptureMouse` is `0x01588AD0`. `Resize` hides the OS cursor (`ShowCursor` loop) only on the fullscreen path.

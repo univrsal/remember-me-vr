@@ -1,7 +1,5 @@
 #pragma once
 
-#include <atomic>
-
 #include "scene_view_hooks.h"
 #include "vrcore/compositor.h"
 #include "vrcore/config.h"
@@ -15,7 +13,6 @@ namespace rm::menu {
 struct Targets {
   vrcore::Compositor* compositor = nullptr;   // null without VR
   SceneViewHooks* sceneViews = nullptr;
-  std::atomic<bool>* disableMotionBlur = nullptr;
 };
 
 // Configures vrcore::menu with these tabs. Game::OnAttach.

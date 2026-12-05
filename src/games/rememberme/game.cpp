@@ -1,6 +1,5 @@
 // Remember Me (DONTNOD, 2013; UE3 engineVersion 8636). Steam app 228300.
 
-#include <atomic>
 #include <cinttypes>
 
 #include "device_state_hooks.h"
@@ -28,6 +27,7 @@
 #include "vrcore/process.h"
 #include "vrcore/scene_tap.h"
 #include "vrcore/ue3.h"
+#include "vrcore/ue3_motion_blur.h"
 #include "vrcore/ue3_render_size.h"
 
 namespace {
@@ -74,7 +74,7 @@ class RememberMe final : public vrcore::Game {
     ue3DumpOnStart_ = config.GetBool("UE3", "DumpObjectsOnStart", true);
     ue3DumpKey_ = config.GetInt("UE3", "DumpObjectsKey", 0x78);  // F9
     engineHooks_ = config.GetBool("Stereo", "EngineHooks", true);
-    disableMotionBlur_ = config.GetBool("VR", "DisableMotionBlur", true);
+    vrcore::ue3::motion_blur::Configure(config, knownBuild ? rm::kSystemSettings + rm::kSystemSettingsAllowMotionBlur : 0);
     sceneViews_.Configure(config, vrEnabled_ ? &compositor_ : nullptr);
     // Before the gamepad hook: the free camera needs it too.
     vrcore::ue3::free_cam::Configure(config);
@@ -89,7 +89,7 @@ class RememberMe final : public vrcore::Game {
     rm::draw_fixes::Configure(config);
     rm::hide_actors::Configure(config);
     rm::mouse_unlock::Configure(config);
-    rm::menu::Configure(config, {vrEnabled_ ? &compositor_ : nullptr, &sceneViews_, &disableMotionBlur_});
+    rm::menu::Configure(config, {vrEnabled_ ? &compositor_ : nullptr, &sceneViews_});
     deviceState_.fixDneResolution = config.GetBool("Stereo", "FixDNEResolution", true);
     VR_LOG_INFO("VR %s: mode %s, screen fallback %.1f m wide at %.1f m, recenter key 0x%02x",
                 vrEnabled_ ? "on" : "off", vr.mode == vrcore::Compositor::Mode::Stereo ? "stereo" : "screen",
@@ -178,7 +178,7 @@ class RememberMe final : public vrcore::Game {
       sceneViews_.ToggleSideBySide();
       rm::renderer_hooks::Rearm();
     }
-    if (engineHooksInstalled_) UpdateMotionBlur();
+    if (engineHooksInstalled_) vrcore::ue3::motion_blur::Update();
     rm::renderer_hooks::ViewRect left{}, right{};
     const bool stereoFrame = rm::renderer_hooks::StereoViewRects(left, right);
     rm::sensen_stereo::EndFrame();
@@ -212,46 +212,11 @@ class RememberMe final : public vrcore::Game {
       rm::mirror::ReleaseDeviceResources();
       vrcore::menu::Shutdown();
     }
-    // The next generation forces it off again if it should be.
-    if (engineHooksInstalled_ && motionBlurForced_) {
-      const uintptr_t address = reinterpret_cast<uintptr_t>(vrcore::Exe().FromPreferredVA(rm::kSystemSettings)) +
-                                rm::kSystemSettingsAllowMotionBlur;
-      *reinterpret_cast<volatile uint32_t*>(address) = motionBlurOriginal_;
-    }
+    vrcore::ue3::motion_blur::Restore();
     VR_LOG_INFO("frames presented: %" PRIu64, frames_);
   }
 
  private:
-  // GSystemSettings.bAllowMotionBlur = false, kept that way every frame (the
-  // game may reapply its settings, e.g. after a resolution change).
-  // While switched off (also from the config menu) the game's value is
-  // remembered and put back when it's switched on again.
-  void UpdateMotionBlur() {
-    const uintptr_t address =
-        reinterpret_cast<uintptr_t>(vrcore::Exe().FromPreferredVA(rm::kSystemSettings)) + rm::kSystemSettingsAllowMotionBlur;
-    uint32_t value = 0;
-    if (!vrcore::mem::Read(address, value)) return;
-    if (!disableMotionBlur_.load()) {
-      if (motionBlurForced_) {
-        motionBlurForced_ = false;
-        *reinterpret_cast<volatile uint32_t*>(address) = motionBlurOriginal_;
-        VR_LOG_INFO("motion blur: restored the game's setting (%u)", motionBlurOriginal_);
-      }
-      return;
-    }
-    if (!motionBlurForced_) {
-      motionBlurForced_ = true;
-      motionBlurOriginal_ = value;
-      if (!motionBlurLogged_) {
-        motionBlurLogged_ = true;
-        VR_LOG_INFO("motion blur: GSystemSettings.bAllowMotionBlur was %u; disabled", value);
-      }
-    } else if (value != 0) {
-      motionBlurOriginal_ = value;  // the game reapplied its settings: remember what it wants
-    }
-    if (value != 0) *reinterpret_cast<volatile uint32_t*>(address) = 0;
-  }
-
   bool knownBuild_ = false;
   bool ue3Discover_ = true;
   bool ue3DumpOnStart_ = true;
@@ -264,10 +229,6 @@ class RememberMe final : public vrcore::Game {
     return instance_ && instance_->reflection_.Valid() ? instance_->reflection_.Name(index) : std::string();
   }
   bool engineHooks_ = true;
-  std::atomic<bool> disableMotionBlur_{true};
-  bool motionBlurLogged_ = false;
-  bool motionBlurForced_ = false;
-  uint32_t motionBlurOriginal_ = 1;
   bool engineHooksInstalled_ = false;
   vrcore::KeyEdge sbsKey_;
   rm::SceneViewHooks sceneViews_;

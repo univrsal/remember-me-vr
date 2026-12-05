@@ -11,6 +11,7 @@ VR mod for Enslaved: Odyssey to the West Premium Edition (Ninja Theory, 2013), S
 - VR controllers as the game's gamepad, with a button layout for Enslaved (remappable in the INI); a real gamepad still works alongside
 - Free camera (Camera tab of the config menu): fly the view around with mouse and keyboard, a gamepad or the VR controllers
 - Config UI for most settings (panels, world size, render scale, HUD pull-in, free camera); in VR it's operated with a laser from either controller
+- Turns off motion blur (can be switched back on)
 - Skips the intro movies
 
 ### Hotkeys

@@ -23,6 +23,7 @@
 #include "vrcore/scene_tap.h"
 #include "vrcore/ue3.h"
 #include "vrcore/ue3_free_cam.h"
+#include "vrcore/ue3_motion_blur.h"
 #include "vrcore/ue3_render_size.h"
 #include "menu.h"
 #include "render_size.h"
@@ -39,6 +40,9 @@ namespace gamepad = vrcore::gamepad;
 // the module is written against (Dec 17 2013).
 constexpr uint32_t kKnownTimestamp = 0x52b0847e;
 
+// GSystemSettings.bAllowMotionBlur (docs/enslaved-engine-map.md "Motion blur").
+constexpr uint32_t kAllowMotionBlur = 0x02434474;
+
 class Enslaved final : public vrcore::Game {
  public:
   vrcore::GameInfo Info() const override { return {"Enslaved", L"EnslavedVR", L"Enslaved.exe", kKnownTimestamp}; }
@@ -50,6 +54,7 @@ class Enslaved final : public vrcore::Game {
     ens::window::Install(knownBuild);
     ConfigureVr(config);
     vrcore::ue3::free_cam::Configure(config);
+    vrcore::ue3::motion_blur::Configure(config, knownBuild ? kAllowMotionBlur : 0);
     instance_ = this;
     // The config menu (F6): reads the pad and the game's keyboard/mouse input
     // while it's open (input hooks: scene_views, once the viewport exists).
@@ -125,6 +130,7 @@ class Enslaved final : public vrcore::Game {
         VR_LOG_WARN("frame trace needs the scene tap ([VR] Enabled=1, StereoSource=scene)");
       }
     }
+    vrcore::ue3::motion_blur::Update();
     // Config menu: rendered before the compositor, which shows it on its own
     // panel, and drawn into the window afterwards.
     ens::window::Tick();
@@ -156,6 +162,7 @@ class Enslaved final : public vrcore::Game {
   }
 
   void OnUnload(IDirect3DDevice9* device) override {
+    vrcore::ue3::motion_blur::Restore();
     // Hot reload: the next generation starts its own OpenXR session.
     if (device) {
       compositor_.Shutdown(device);

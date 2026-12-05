@@ -5,6 +5,7 @@
 
 #include "imgui.h"
 #include "vrcore/ue3_free_cam.h"
+#include "vrcore/ue3_motion_blur.h"
 #include "vrcore/ue3_render_size.h"
 #include "scene_view_hooks.h"
 #include "vrcore/menu.h"
@@ -23,6 +24,7 @@ void Save(const vrcore::Config& config) {
   vrcore::render_size::Save(config);
   window::Save(config);
   vrcore::ue3::free_cam::Save(config);
+  vrcore::ue3::motion_blur::Save(config);
 }
 
 void VrTab() {
@@ -60,6 +62,7 @@ void RenderingTab() {
   ImGui::EndDisabled();
   if (!vrcore::render_size::AutoSize()) ImGui::TextDisabled("([VR] RenderSize isn't auto)");
   vrcore::menu::CursorSpeedSlider();
+  vrcore::ue3::motion_blur::MenuControls();
   ImGui::SeparatorText("Game window (takes effect at the next start; Save first)");
   bool windowed = window::Enabled();
   if (ImGui::Checkbox("Run in a window", &windowed)) window::SetEnabled(windowed);
